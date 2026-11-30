@@ -1289,6 +1289,14 @@
 
       <div class="mc-section-header">O que deseja lançar?</div>
       <div class="mc-sector-grid">
+        <button class="mc-sector-card" onclick="ctsAbrir('confeitaria')">
+          <div class="mc-sector-icon" style="background:#dcfce7;">🧮</div>
+          <div class="mc-sector-info">
+            <div class="mc-sector-title">Contagem do setor</div>
+            <div class="mc-sector-desc">Kits de massa e matéria-prima</div>
+          </div>
+          <span class="mc-sector-arrow">›</span>
+        </button>
         <button class="mc-sector-card" onclick="eqpAbrir('confeitaria')">
           <div class="mc-sector-icon" style="background:#dbeafe;">👥</div>
           <div class="mc-sector-info">
@@ -1697,6 +1705,14 @@
 
       <div class="mc-section-header">Ações</div>
       <div class="mc-sector-grid">
+        <button class="mc-sector-card" onclick="ctsAbrir('cozinha')">
+          <div class="mc-sector-icon" style="background:#dcfce7;">🧮</div>
+          <div class="mc-sector-info">
+            <div class="mc-sector-title">Contagem do setor</div>
+            <div class="mc-sector-desc">Kits de recheio e matéria-prima</div>
+          </div>
+          <span class="mc-sector-arrow">›</span>
+        </button>
         <button class="mc-sector-card" onclick="cozRecheiosAbrir()">
         <div class="mc-sector-icon" style="background:#dbeafe;">🥣</div>
         <div class="mc-sector-info">
@@ -3046,6 +3062,14 @@
       </div>
       <div class="mc-section-header">Ações</div>
       <div class="mc-sector-grid">
+        <button class="mc-sector-card" onclick="ctsAbrir('quadra')">
+          <div class="mc-sector-icon" style="background:#dcfce7;">🧮</div>
+          <div class="mc-sector-info">
+            <div class="mc-sector-title">Contagem do setor</div>
+            <div class="mc-sector-desc">Kits da quadra e matéria-prima</div>
+          </div>
+          <span class="mc-sector-arrow">›</span>
+        </button>
         <button class="mc-sector-card" onclick="iniciarNovoLancQuadra()">
           <div class="mc-sector-icon gold">📋</div>
           <div class="mc-sector-info">
@@ -3546,6 +3570,14 @@
         <div class="mc-sector-info">
           <div class="mc-sector-title">Produção → ELIGO</div>
           <div class="mc-sector-desc">O que foi produzido, embalado, liberado e lançado · lotes para o ELIGO e kits</div>
+        </div>
+        <span class="mc-sector-arrow">›</span>
+      </button>
+      <button class="mc-sector-card" style="border-left:4px solid #0f766e;margin-bottom:10px;" onclick="ctsAdmin()">
+        <div class="mc-sector-icon" style="background:#ccfbf1;">🧮</div>
+        <div class="mc-sector-info">
+          <div class="mc-sector-title">Contagem dos setores</div>
+          <div class="mc-sector-desc">Kits e matéria-prima da Quadra, Cozinha e Confeitaria · histórico e total unificado</div>
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
@@ -4952,6 +4984,26 @@
     <div style="flex:1;padding:0;background:#f5f7fb;overflow-y:auto;" id="pe-content"></div>
   </div>
 
+  <!-- CONTAGEM POR SETOR (kits e matéria-prima) -->
+  <div class="screen" id="s-cts">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand">
+        <div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div>
+        <div class="mc-brand-text">
+          <div class="mc-brand-name">Monte Castelo</div>
+          <div class="mc-brand-sub">Contagem</div>
+        </div>
+      </div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info">
+        <div class="mc-page-title" id="cts-titulo">🧮 Contagem</div>
+        <div class="mc-page-sub">Kits e matéria-prima do setor</div>
+      </div>
+    </div>
+    <div style="flex:1;padding:16px;background:var(--bg-page);overflow-y:auto;" id="cts-content"></div>
+  </div>
+
   <!-- MINHA EQUIPE (ponto do setor, resumido) -->
   <div class="screen" id="s-eqp">
     <div class="mc-header">
@@ -5702,7 +5754,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='26/11/2026 · 39';
+  var VERSAO='30/11/2026 · 41';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6599,6 +6651,7 @@ function atualizarTela(){
   if(tela==='s-emb-rend') renderEmbRend();
   if(tela==='s-embop-home') renderEmbop();
   if(tela==='s-eqp') renderEqp();
+  if(tela==='s-cts') renderCts();
   if(tela==='s-prod-eligo') renderProdEligo();
   // a busca da lupa também acompanha o que chega: antes só atualizava quando a pessoa digitava de novo
   if(tela==='s-adm-buscar' && (document.getElementById('adm-buscar-input')||{}).value){ const c=document.getElementById('adm-buscar-content'), pai=c&&c.parentElement, rol=pai?pai.scrollTop:0; renderBuscarProduto(); if(pai) pai.scrollTop=rol; }
@@ -6829,6 +6882,7 @@ function goTo(id, semHistorico){
      um setor pode estar numa tela do admin; se um botão de voltar antigo
      apontar para o menu, ele volta para a tela inicial do próprio setor. */
   if(id==='s-exp-manual'){ id=(window.setorAtual && DESTINOS[window.setorAtual]) || 's-inicio'; }      // o "já peguei" foi desativado
+  if(id==='s-contagem-hist') window._contDetFid='';                                                    // o histórico abre sempre na lista
   if(window.adminMode!==true && /^s-adm-(hub|g-[\w-]+|cadastros|acessos)$/.test(id)){
     id=(window.setorAtual && window.setorAtual!=='admin' && DESTINOS[window.setorAtual]) || 's-inicio';
   }
@@ -9927,6 +9981,317 @@ function renderProdEligo(){
   el.innerHTML='<div class="pt sk">'+menu+'<main class="pt-main">'+h+'</main></div>';
 }
 window.renderProdEligo=renderProdEligo;
+
+
+/* ══ CONTAGEM POR SETOR (kits e matéria-prima) ══════════════════════
+   Cada setor conta o que é dele:
+     Quadra      → kits da quadra + matéria-prima
+     Cozinha     → kits de recheio + matéria-prima
+     Confeitaria → kits de massa + matéria-prima
+   Os kits vêm do cadastro (Kits, Massas e Recheios); a matéria-prima
+   também. Cada setor monta a própria lista: pode incluir outros kits e
+   escolher as matérias-primas (várias de uma vez, ou todas).
+   No histórico, o admin pode UNIFICAR os setores: uma tabela só, com o
+   que cada setor contou e o total.
+   Guarda em contagemSetor/{setor}_{aaaammdd} (uma contagem por setor e
+   dia) e a lista de cada setor em configuracoes/contagemSetor. As duas
+   coisas só são lidas quando alguém abre a tela. */
+const CTS={ quadra:{nome:'Quadra', ic:'🍞', tipo:'kit', rot:'Kits da quadra', un:'kit'},
+            cozinha:{nome:'Cozinha', ic:'🍳', tipo:'recheio', rot:'Kits de recheio', un:'kg'},
+            confeitaria:{nome:'Confeitaria', ic:'🥐', tipo:'massa', rot:'Kits de massa', un:'kg'} };
+const CTS_TIPO={kit:{rot:'Kit da quadra', un:'kit'}, recheio:{rot:'Recheio', un:'kg'}, massa:{rot:'Massa', un:'kg'}};
+let _ctsSetor='quadra', _ctsAba='kits', _ctsDia='', _ctsDocs=[], _ctsCfg={}, _ctsOuvindo=false, _ctsPronto=false, _ctsHist='', _ctsUnir=true, _ctsFixo=false;
+function _ctsEscutar(){
+  if(_ctsOuvindo) return; _ctsOuvindo=true;
+  const redesenha=()=>{ if(document.querySelector('.screen.active')?.id==='s-cts') renderCts(); };
+  onSnapshot(collection(db,'contagemSetor'), snap=>{ try{ _ctsDocs=snap.docs.map(d=>({id:d.id, ...d.data()})); _ctsPronto=true; redesenha(); }catch(e){ console.error('contagemSetor', e); } },
+    e=>{ console.error('contagemSetor err', e); _ctsPronto=true; _ctsErro=(e&&(e.code||e.message))||'erro'; redesenha(); });
+  onSnapshot(doc(db,'configuracoes','contagemSetor'), snap=>{ try{ _ctsCfg=snap.exists()?(snap.data()||{}):{}; redesenha(); }catch(e){ console.error(e); } }, e=>console.error('cfg contagemSetor', e));
+}
+let _ctsErro='';
+const _ctsSlug=t=>_normNome(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const _ctsIdDoc=(setor,dia)=>{ const p=dia.split('/'); return setor+'_'+p[2]+p[1]+p[0]; };
+/* o cadastro de cada tipo de kit */
+function _ctsCatalogo(tipo){
+  let l=[];
+  if(tipo==='kit'){
+    const nk=x=>(typeof _kitNormNome==='function'?_kitNormNome(x):_normNome(x));
+    (typeof kitsCustom!=='undefined'?kitsCustom:[]).forEach(k=>{ if(k.nome) l.push({nome:k.nome, cod:k.codigo||''}); });
+    Object.keys(typeof QUADRA_KITS_RECEITAS!=='undefined'?QUADRA_KITS_RECEITAS:{}).forEach(n=>{ if(!l.some(x=>nk(x.nome)===nk(n))) l.push({nome:n, cod:''}); });
+  } else {
+    (tipo==='massa'?(typeof massasFirebase!=='undefined'?massasFirebase:[]):(typeof recheiosFirebase!=='undefined'?recheiosFirebase:[])).forEach(k=>{ if(k.nome) l.push({nome:k.nome, cod:k.codigo||''}); });
+  }
+  return l.map(x=>({key:'k_'+tipo+'_'+_ctsSlug(x.nome), grupo:'kit', tipo, nome:x.nome, cod:String(x.cod||''), un:CTS_TIPO[tipo].un}))
+          .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+function _ctsMpCatalogo(){
+  return (typeof materiasPrimas!=='undefined'?materiasPrimas:[]).filter(m=>m.nome).map(m=>({key:'m_'+_ctsSlug(m.codigo||m.firestoreId||m.nome), grupo:'mp', tipo:'mp', nome:m.nome, cod:String(m.codigo||m.firestoreId||''), un:m.unidade||'kg'}))
+    .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+/* a lista que o setor conta: os kits dele + os que incluiu; as matérias-primas que escolheu */
+function _ctsLista(setor, aba){
+  const c=_ctsCfg[setor]||{};
+  if(aba==='mp'){ const quer=new Set(c.mp||[]); return _ctsMpCatalogo().filter(x=>quer.has(x.key)).map(x=>({...x, extra:true})); }
+  const fora=new Set(c.kitsFora||[]);
+  const base=_ctsCatalogo(CTS[setor].tipo).filter(x=>!fora.has(x.key));
+  const extras=[]; (c.kitsExtra||[]).forEach(k=>{ const tipo=k.split('_')[1]; const it=_ctsCatalogo(tipo).find(x=>x.key===k); if(it && !base.some(b=>b.key===k)) extras.push({...it, extra:true}); });
+  return base.concat(extras);
+}
+const _ctsDoc=(setor,dia)=>_ctsDocs.find(d=>d.id===_ctsIdDoc(setor,dia))||null;
+function ctsAbrir(setor, fixo){
+  _ctsEscutar();
+  _ctsSetor=CTS[setor]?setor:'quadra'; _ctsFixo=fixo!==false && window.adminMode!==true;   // o setor só vê o dele; o admin troca
+  _ctsAba='kits'; _ctsDia=hoje(); _ctsHist='';
+  goTo('s-cts'); renderCts();
+}
+function ctsAdmin(){ if(window.adminMode!==true){ alert('Só o admin.'); return; } _ctsEscutar(); _ctsFixo=false; _ctsAba='hist'; _ctsHist=''; _ctsDia=hoje(); goTo('s-cts'); renderCts(); }
+function ctsSet(campo, v){
+  if(campo==='setor'){ if(_ctsFixo) return; _ctsSetor=v; }
+  else if(campo==='aba') _ctsAba=v; else if(campo==='hist') _ctsHist=v; else if(campo==='unir') _ctsUnir=!!v;
+  else if(campo==='dia'){ const p=String(v).split('-'); if(p.length===3) _ctsDia=p[2]+'/'+p[1]+'/'+p[0]; }
+  renderCts();
+}
+Object.assign(window,{ctsAbrir, ctsAdmin, ctsSet});
+async function ctsSalvar(key, valor){
+  const setor=_ctsSetor, dia=_ctsDia;
+  const it=_ctsLista(setor,'kits').concat(_ctsLista(setor,'mp')).find(x=>x.key===key); if(!it) return;
+  const t=String(valor==null?'':valor).trim().replace(',','.');
+  const qtd=t===''?null:parseFloat(t);
+  if(qtd!==null && (!isFinite(qtd) || qtd<0)){ alert('Quantidade inválida.'); renderCts(); return; }
+  const reg=qtd===null?{qtd:null, nome:it.nome, cod:it.cod, un:it.un, grupo:it.grupo, tipo:it.tipo}:{qtd, nome:it.nome, cod:it.cod, un:it.un, grupo:it.grupo, tipo:it.tipo, em:agora(), por:_demAutor()};
+  // já mostra, sem esperar o servidor
+  let d=_ctsDoc(setor,dia); if(!d){ d={id:_ctsIdDoc(setor,dia), setor, data:dia, itens:{}}; _ctsDocs.push(d); }
+  d.itens=d.itens||{}; d.itens[key]=reg;
+  _ctsBarra();
+  try{ await setDoc(doc(db,'contagemSetor',_ctsIdDoc(setor,dia)),{setor, data:dia, dataN:_erNum(dia), itens:{[key]:reg}, atualizadoEm:agora()},{merge:true}); }
+  catch(e){ alert('Não consegui salvar: '+((e&&(e.code||e.message))||e)+'\n\nConfira a internet. O número continua no campo; toque nele e saia de novo para tentar.'); }
+}
+function ctsProximo(inp){ const l=[...document.querySelectorAll('#cts-content input.cts-in')]; const i=l.indexOf(inp); inp.blur(); if(l[i+1]){ l[i+1].focus(); try{ l[i+1].select(); }catch(e){} } }
+async function ctsFinalizar(v){
+  const setor=_ctsSetor, dia=_ctsDia, d=_ctsDoc(setor,dia);
+  const n=Object.values((d||{}).itens||{}).filter(x=>x && x.qtd!==null && x.qtd!==undefined).length;
+  if(v){
+    const total=_ctsLista(setor,'kits').length+_ctsLista(setor,'mp').length;
+    if(!n){ alert('Informe pelo menos uma quantidade antes de finalizar.'); return; }
+    if(!confirm('Finalizar a contagem de '+CTS[setor].nome+' em '+dia+'?\n\n'+n+' de '+total+' item(ns) contado(s).'+(n<total?'\nOs que ficaram em branco entram como “não contado”.':'')+'\n\nDá para reabrir depois, se precisar corrigir.')) return;
+  }
+  try{ await setDoc(doc(db,'contagemSetor',_ctsIdDoc(setor,dia)),{setor, data:dia, dataN:_erNum(dia), finalizada:!!v, finalizadaEm:v?agora():'', finalizadaPor:v?_demAutor():''},{merge:true});
+    if(d){ d.finalizada=!!v; d.finalizadaEm=v?agora():''; } renderCts(); }
+  catch(e){ alert('Erro: '+((e&&(e.code||e.message))||e)); }
+}
+Object.assign(window,{ctsSalvar, ctsProximo, ctsFinalizar});
+/* ── incluir e tirar itens da lista do setor ── */
+async function _ctsSalvarCfg(){ try{ await setDoc(doc(db,'configuracoes','contagemSetor'), _ctsCfg); }catch(e){ alert('Não consegui salvar a lista: '+((e&&(e.code||e.message))||e)); } }
+let _ctsPk={itens:[], sel:{}, busca:'', aba:''};
+function ctsIncluir(){
+  const setor=_ctsSetor, aba=_ctsAba==='mp'?'mp':'kits', ja=new Set(_ctsLista(setor,aba).map(x=>x.key));
+  const cat=aba==='mp'?_ctsMpCatalogo():['kit','recheio','massa'].flatMap(t=>_ctsCatalogo(t));
+  _ctsPk={itens:cat.filter(x=>!ja.has(x.key)), sel:{}, busca:'', aba};
+  document.getElementById('cts-pk')?.remove();
+  const ov=document.createElement('div'); ov.id='cts-pk';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:560px;width:100%;height:min(90vh,760px);display:flex;flex-direction:column;overflow:hidden;">'+
+    '<div style="padding:18px 20px 12px;"><div style="font-size:18px;font-weight:800;">＋ Incluir '+(aba==='mp'?'matéria-prima':'kit')+' na contagem</div>'+
+      '<div style="font-size:12.5px;color:#64748b;margin-top:3px;">Marque um ou vários. Eles passam a aparecer na contagem de '+CTS[setor].nome+' daqui para frente.</div>'+
+      '<div style="display:flex;gap:8px;margin-top:12px;"><input type="search" id="cts-pk-busca" placeholder="🔍 Buscar por nome ou código" oninput="ctsPk(\'busca\',this.value)" style="flex:1;min-width:0;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #d1d5db;">'+
+        '<button onclick="ctsPk(\'todos\',true)" style="border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:0 12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;">Selecionar todos</button>'+
+        '<button onclick="ctsPk(\'todos\',false)" style="border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:0 12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;">Limpar</button></div></div>'+
+    '<div id="cts-pk-lista" style="flex:1;overflow:auto;padding:0 20px;border-top:1px solid #eef2f7;"></div>'+
+    '<div style="padding:12px 20px 16px;border-top:1px solid #eef2f7;display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="document.getElementById(\'cts-pk\').remove()">Cancelar</button>'+
+      '<button class="btn btn-primary" id="cts-pk-ok" style="flex:2;margin:0;" onclick="ctsPkConfirmar()">Incluir</button></div></div>';
+  document.body.appendChild(ov); _ctsPkLista();
+}
+function ctsPk(campo, v){
+  const q=_normNome(_ctsPk.busca||'').trim(), vis=()=>_ctsPk.itens.filter(x=>!q || _normNome(x.nome+' '+x.cod).includes(q));
+  if(campo==='busca'){ _ctsPk.busca=v; } else if(campo==='todos'){ vis().forEach(x=>{ if(v) _ctsPk.sel[x.key]=true; else delete _ctsPk.sel[x.key]; }); }
+  else if(campo==='um'){ if(_ctsPk.sel[v]) delete _ctsPk.sel[v]; else _ctsPk.sel[v]=true; }
+  _ctsPkLista();
+}
+function _ctsPkLista(){
+  const el=document.getElementById('cts-pk-lista'); if(!el) return;
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const q=_normNome(_ctsPk.busca||'').trim(), vis=_ctsPk.itens.filter(x=>!q || _normNome(x.nome+' '+x.cod).includes(q));
+  el.innerHTML=vis.length?vis.map(x=>'<label style="display:flex;align-items:center;gap:11px;padding:10px 2px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:14px;">'+
+      '<input type="checkbox" '+(_ctsPk.sel[x.key]?'checked':'')+' onchange="ctsPk(\'um\',\''+x.key+'\')" style="width:20px;height:20px;flex:0 0 20px;">'+
+      '<span style="flex:1;min-width:0;"><b style="font-weight:650;">'+esc(x.nome)+'</b><span style="display:block;font-size:11.5px;color:#64748b;">'+(x.grupo==='mp'?'matéria-prima':CTS_TIPO[x.tipo].rot)+(x.cod?(' · cód '+esc(x.cod)):'')+' · em '+esc(x.un)+'</span></span></label>').join('')
+    :'<div style="padding:30px 10px;text-align:center;color:#64748b;font-size:13.5px;">'+(_ctsPk.itens.length?'Nada com esse nome.':'Tudo o que existe no cadastro já está na lista deste setor.')+'</div>';
+  const n=Object.keys(_ctsPk.sel).length, b=document.getElementById('cts-pk-ok'); if(b){ b.textContent=n?('Incluir '+n+' item(ns)'):'Incluir'; b.style.opacity=n?'1':'.5'; }
+}
+async function ctsPkConfirmar(){
+  const ks=Object.keys(_ctsPk.sel); if(!ks.length){ alert('Marque pelo menos um item.'); return; }
+  const setor=_ctsSetor, c=_ctsCfg[setor]=_ctsCfg[setor]||{};
+  if(_ctsPk.aba==='mp') c.mp=[...new Set((c.mp||[]).concat(ks))];
+  else { c.kitsFora=(c.kitsFora||[]).filter(k=>!ks.includes(k)); c.kitsExtra=[...new Set((c.kitsExtra||[]).concat(ks.filter(k=>k.split('_')[1]!==CTS[setor].tipo)))]; }
+  document.getElementById('cts-pk')?.remove(); renderCts(); await _ctsSalvarCfg();
+}
+async function ctsTirar(key){
+  const setor=_ctsSetor, c=_ctsCfg[setor]=_ctsCfg[setor]||{};
+  const it=_ctsLista(setor,'kits').concat(_ctsLista(setor,'mp')).find(x=>x.key===key); if(!it) return;
+  if(!confirm('Tirar “'+it.nome+'” da contagem de '+CTS[setor].nome+'?\n\nEle só deixa de aparecer na lista. O que já foi contado continua no histórico, e dá para incluir de novo.')) return;
+  if(it.grupo==='mp') c.mp=(c.mp||[]).filter(k=>k!==key);
+  else if(it.tipo===CTS[setor].tipo) c.kitsFora=[...new Set((c.kitsFora||[]).concat([key]))];
+  else c.kitsExtra=(c.kitsExtra||[]).filter(k=>k!==key);
+  renderCts(); await _ctsSalvarCfg();
+}
+Object.assign(window,{ctsIncluir, ctsPk, ctsPkConfirmar, ctsTirar});
+/* barra de andamento, sem redesenhar a lista (não tira o foco de quem está digitando) */
+function _ctsBarra(){
+  const el=document.getElementById('cts-barra'); if(!el) return;
+  const d=_ctsDoc(_ctsSetor,_ctsDia)||{}, l=_ctsLista(_ctsSetor,'kits').concat(_ctsLista(_ctsSetor,'mp'));
+  const n=l.filter(x=>{ const v=(d.itens||{})[x.key]; return v && v.qtd!==null && v.qtd!==undefined; }).length;
+  el.innerHTML='<div style="flex:1;min-width:160px;"><div style="font-size:14px;font-weight:800;">'+n+' de '+l.length+' contado(s)</div>'+
+    '<div style="height:6px;border-radius:99px;background:#e5e7eb;overflow:hidden;margin-top:6px;"><div style="height:100%;width:'+(l.length?n/l.length*100:0)+'%;background:#16a34a;border-radius:99px;"></div></div></div>'+
+    (d.finalizada?'<button class="btn btn-secondary" style="margin:0;flex:0 0 auto;" onclick="ctsFinalizar(false)">↩ Reabrir a contagem</button>'
+                 :'<button class="btn btn-verde" style="margin:0;flex:0 0 auto;" onclick="ctsFinalizar(true)">✓ Finalizar a contagem</button>');
+}
+const _ctsNum=v=>(v===null||v===undefined)?'':(Math.round(v*1000)/1000).toLocaleString('pt-BR');
+function renderCts(){
+  const el=document.getElementById('cts-content'); if(!el) return;
+  // quem está digitando não perde o campo quando a tela se atualiza sozinha
+  const ae=document.activeElement; if(ae && el.contains(ae) && ae.classList && ae.classList.contains('cts-in') && !renderCts._forcar){ _ctsBarra(); return; }
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const S=CTS[_ctsSetor], adm=window.adminMode===true;
+  const tit=document.getElementById('cts-titulo'); if(tit) tit.textContent='🧮 Contagem · '+(_ctsAba==='hist'&&adm&&_ctsUnir?'todos os setores':S.nome);
+  const pill=(on,txt,fn)=>'<button onclick="'+fn+'" style="border:none;border-radius:99px;padding:8px 14px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;background:'+(on?'#fff':'none')+';color:'+(on?'var(--text-primary)':'var(--text-secondary)')+';'+(on?'box-shadow:0 1px 3px rgba(15,23,42,.15);':'')+'white-space:nowrap;">'+txt+'</button>';
+  const grupo=h=>'<div style="display:inline-flex;background:#eef1f6;border-radius:99px;padding:3px;gap:2px;flex-wrap:wrap;">'+h+'</div>';
+  const kits=_ctsLista(_ctsSetor,'kits'), mps=_ctsLista(_ctsSetor,'mp');
+  let h='<div style="max-width:900px;margin:0 auto;">';
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">'+
+    (_ctsFixo?'':grupo(Object.keys(CTS).map(k=>pill(_ctsSetor===k, CTS[k].ic+' '+CTS[k].nome, "ctsSet('setor','"+k+"')")).join('')))+
+    grupo(pill(_ctsAba==='kits', S.rot+' · '+kits.length, "ctsSet('aba','kits')")+pill(_ctsAba==='mp','Matéria-prima · '+mps.length,"ctsSet('aba','mp')")+pill(_ctsAba==='hist','Histórico',"ctsSet('aba','hist')"))+'</div>';
+  if(!_ctsPronto){ el.innerHTML=h+'<div class="card" style="text-align:center;padding:34px;color:var(--text-secondary);">Carregando as contagens…</div></div>'; return; }
+  if(_ctsErro) h+='<div class="card" style="border-left:4px solid #dc2626;color:#b91c1c;font-size:13px;margin-bottom:12px;">⚠️ O banco recusou a leitura das contagens ('+esc(_ctsErro)+'). Avise o administrador do sistema: a coleção “contagemSetor” precisa ser liberada nas regras do Firebase.</div>';
+
+  if(_ctsAba==='hist'){ el.innerHTML=h+_ctsHistHtml(esc)+'</div>'; return; }
+
+  const d=_ctsDoc(_ctsSetor,_ctsDia)||{itens:{}}, lista=_ctsAba==='mp'?mps:kits, eHoje=_ctsDia===hoje(), travado=!!d.finalizada;
+  const p=_ctsDia.split('/');
+  h+='<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;margin-bottom:12px;'+(travado?'border-left:4px solid #16a34a;':'')+'">'+
+    '<div style="flex:1;min-width:180px;"><div style="font-size:16px;font-weight:800;">Contagem de '+_ctsDia.slice(0,5)+(eHoje?' · hoje':'')+'</div>'+
+      '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">'+(travado?('✓ Finalizada'+(d.finalizadaEm?(' em '+esc(String(d.finalizadaEm).slice(0,16))):'')+'. Reabra para corrigir.'):'Digite a quantidade de cada item. Salva sozinho ao sair do campo; Enter vai para o próximo.')+'</div></div>'+
+    '<input type="date" value="'+p[2]+'-'+p[1]+'-'+p[0]+'" max="'+hoje().split('/').reverse().join('-')+'" onchange="ctsSet(\'dia\',this.value)" aria-label="Dia da contagem" style="width:160px;font-size:15px;padding:9px 10px;border-radius:10px;border:1px solid var(--border);">'+
+    '</div>';
+  if(!lista.length){
+    h+='<div class="card" style="text-align:center;padding:30px 16px;color:var(--text-secondary);"><div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:6px;">'+(_ctsAba==='mp'?'Nenhuma matéria-prima na lista deste setor':'Nenhum kit na lista')+'</div>'+
+      (_ctsAba==='mp'?'Escolha as matérias-primas que este setor conta. Dá para marcar várias de uma vez, ou todas.':'Inclua os kits que este setor conta.')+
+      '<div style="margin-top:14px;"><button class="btn btn-primary" style="margin:0;" onclick="ctsIncluir()">＋ Incluir '+(_ctsAba==='mp'?'matéria-prima':'kit')+'</button></div></div>';
+  } else {
+    h+='<div class="card" style="padding:0;overflow:hidden;margin-bottom:12px;">'+lista.map(x=>{ const v=(d.itens||{})[x.key], tem=v && v.qtd!==null && v.qtd!==undefined;
+      return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);'+(tem?'background:#f7fdf9;':'')+'">'+
+        '<div style="flex:1;min-width:0;"><div style="font-size:14.5px;font-weight:700;">'+esc(x.nome)+'</div>'+
+          '<div style="font-size:11.5px;color:var(--text-secondary);">'+(x.cod?('cód '+esc(x.cod)+' · '):'')+(x.grupo==='mp'?'matéria-prima':CTS_TIPO[x.tipo].rot)+(tem&&v.por?(' · '+esc(v.por)+' '+esc(String(v.em||'').slice(11,16))):'')+'</div></div>'+
+        '<input class="cts-in" type="number" inputmode="decimal" step="any" min="0" value="'+(tem?v.qtd:'')+'" placeholder="—" '+(travado?'disabled ':'')+
+          'onchange="ctsSalvar(\''+x.key+'\',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ctsProximo(this);}" aria-label="Quantidade de '+esc(x.nome)+'" '+
+          'style="width:112px;flex:0 0 112px;font-size:18px;font-weight:700;text-align:right;padding:9px 10px;border-radius:10px;border:1.5px solid '+(tem?'#16a34a':'var(--border)')+';'+(travado?'background:#f1f5f9;':'')+'">'+
+        '<span style="flex:0 0 30px;font-size:12px;color:var(--text-secondary);">'+esc(x.un)+'</span>'+
+        (travado?'':'<button onclick="ctsTirar(\''+x.key+'\')" title="Tirar da lista deste setor" aria-label="Tirar '+esc(x.nome)+' da lista" style="flex:0 0 30px;width:30px;height:30px;border:none;background:none;color:#94a3b8;font-size:15px;cursor:pointer;border-radius:8px;">✕</button>')+
+      '</div>'; }).join('')+'</div>';
+    if(!travado) h+='<button class="btn btn-secondary" style="width:100%;margin:0 0 12px;" onclick="ctsIncluir()">＋ Incluir '+(_ctsAba==='mp'?'matéria-prima':'outro kit')+'</button>';
+  }
+  h+='<div class="card" id="cts-barra" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;bottom:8px;box-shadow:0 10px 26px rgba(15,23,42,.12);"></div>';
+  h+='<div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;margin-top:10px;">Campo em branco = não contado; zero é zero. A barra soma kits e matéria-prima. Os itens vêm do cadastro (Kits, Massas e Recheios, e Matéria-prima).</div></div>';
+  el.innerHTML=h; _ctsBarra();
+}
+/* ── histórico: por dia; o admin pode unificar os setores numa tabela só ── */
+function _ctsHistHtml(esc){
+  const adm=window.adminMode===true;
+  const dias=[...new Set(_ctsDocs.filter(d=>d.data && Object.values(d.itens||{}).some(v=>v&&v.qtd!==null&&v.qtd!==undefined) && (adm||d.setor===_ctsSetor)).map(d=>d.data))].sort((a,b)=>_erNum(b)-_erNum(a)).slice(0,60);
+  if(!dias.length) return '<div class="card" style="text-align:center;padding:34px;color:var(--text-secondary);">Nenhuma contagem registrada ainda.</div>';
+  if(!_ctsHist || !dias.includes(_ctsHist)) _ctsHist=dias[0];
+  const sem=d=>nomeDiaSemana(_erDate(d)).slice(0,3);
+  let h='<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px;">'+dias.map(d=>{ const on=d===_ctsHist;
+    const ss=Object.keys(CTS).filter(s=>{ const x=_ctsDoc(s,d); return x && Object.values(x.itens||{}).some(v=>v&&v.qtd!==null&&v.qtd!==undefined); });
+    return '<button onclick="ctsSet(\'hist\',\''+d+'\')" style="flex:0 0 auto;text-align:left;border:1px solid '+(on?'var(--mc-azul)':'var(--border)')+';background:'+(on?'var(--mc-azul)':'#fff')+';color:'+(on?'#fff':'var(--text-primary)')+';border-radius:12px;padding:9px 13px;cursor:pointer;font-family:inherit;">'+
+      '<div style="font-size:13.5px;font-weight:800;">'+d.slice(0,5)+' <span style="font-weight:500;opacity:.75;">'+sem(d)+'</span></div><div style="font-size:15px;margin-top:3px;">'+ss.map(s=>CTS[s].ic+((_ctsDoc(s,d)||{}).finalizada?'':'<sup style="font-size:9px;">…</sup>')).join(' ')+'</div></button>'; }).join('')+'</div>';
+  const setores=(adm&&_ctsUnir)?Object.keys(CTS):[_ctsSetor];
+  // junta os itens: mesma chave em setores diferentes vira uma linha
+  const M={};
+  setores.forEach(s=>{ const x=_ctsDoc(s,_ctsHist); Object.entries((x||{}).itens||{}).forEach(([k,v])=>{ if(!v || v.qtd===null || v.qtd===undefined) return;
+    const o=M[k]||(M[k]={key:k, nome:v.nome||k, cod:v.cod||'', un:v.un||'', grupo:v.grupo||(k[0]==='m'?'mp':'kit'), tipo:v.tipo||'', por:{}, man:{}, tot:0}); o.por[s]=(o.por[s]||0)+Number(v.qtd); o.tot+=Number(v.qtd); if(v.manual) o.man[s]=v; }); });
+  const linhas=Object.values(M).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+  h+='<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;margin-bottom:12px;">'+
+    '<div style="flex:1;min-width:200px;"><div style="font-size:16px;font-weight:800;">'+(setores.length>1?'Contagem unificada':'Contagem de '+CTS[_ctsSetor].nome)+' · '+_ctsHist+'</div>'+
+      '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">'+setores.map(s=>{ const x=_ctsDoc(s,_ctsHist); const n=Object.values((x||{}).itens||{}).filter(v=>v&&v.qtd!==null&&v.qtd!==undefined).length;
+        return CTS[s].ic+' '+CTS[s].nome+': '+(n?(n+' item(ns)'+(x.finalizada?' ✓':' · em andamento')):'não contou'); }).join(' · ')+'</div></div>'+
+    (adm?'<label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;cursor:pointer;"><input type="checkbox" '+(_ctsUnir?'checked':'')+' onchange="ctsSet(\'unir\',this.checked)" style="width:20px;height:20px;">Unificar todos os setores</label>':'')+
+    (adm?'<button class="btn btn-primary" style="margin:0;flex:0 0 auto;" onclick="ctsManual()">✎ Quantidade manual</button>':'')+
+    (linhas.length?'<button class="btn btn-secondary" style="margin:0;flex:0 0 auto;" onclick="ctsCopiar()">📋 Copiar</button>':'')+'</div>';
+  if(!linhas.length) return h+'<div class="card" style="text-align:center;padding:28px;color:var(--text-secondary);">Sem contagem '+(setores.length>1?'de nenhum setor':'deste setor')+' neste dia.</div>';
+  const bloco=(tit,arr)=>{ if(!arr.length) return '';
+    return '<div class="card" style="padding:0;overflow:hidden;margin-bottom:12px;"><div style="padding:12px 16px;font-size:13px;font-weight:800;background:var(--bg-page);border-bottom:1px solid var(--border);">'+tit+' · '+arr.length+'</div>'+
+      '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13.5px;"><thead><tr>'+
+        '<th style="text-align:left;padding:9px 12px 9px 16px;font-size:11px;color:var(--text-secondary);">Item</th><th style="text-align:left;padding:9px 8px;font-size:11px;color:var(--text-secondary);">Cód</th>'+
+        (setores.length>1?setores.map(s=>'<th style="text-align:right;padding:9px 8px;font-size:11px;color:var(--text-secondary);white-space:nowrap;">'+CTS[s].ic+' '+CTS[s].nome+'</th>').join(''):'')+
+        '<th style="text-align:right;padding:9px 16px 9px 8px;font-size:11px;color:var(--text-secondary);">'+(setores.length>1?'Total':'Quantidade')+'</th></tr></thead><tbody>'+
+      arr.map(o=>'<tr style="border-top:1px solid var(--border);"><td style="padding:9px 12px 9px 16px;"><b style="font-weight:650;">'+esc(o.nome)+'</b></td><td style="padding:9px 8px;color:var(--text-secondary);white-space:nowrap;">'+esc(o.cod||'—')+'</td>'+
+        (setores.length>1?setores.map(s=>'<td style="padding:9px 8px;text-align:right;font-variant-numeric:tabular-nums;color:'+(o.por[s]!==undefined?'inherit':'#cbd5e1')+';">'+(o.por[s]!==undefined?(_ctsNum(o.por[s])+(o.man[s]?' <span title="Lançado à mão por '+esc(o.man[s].por||'')+' em '+esc(String(o.man[s].em||'').slice(0,16))+(o.man[s].antes!==undefined?(' (antes: '+_ctsNum(o.man[s].antes)+')'):'')+'" style="color:#b45309;font-weight:800;">✎</span>':'')):'—')+'</td>').join(''):'')+
+        '<td style="padding:9px 16px 9px 8px;text-align:right;white-space:nowrap;">'+(setores.length===1&&o.man[setores[0]]?'<span title="Lançado à mão" style="color:#b45309;font-weight:800;">✎ </span>':'')+'<b style="font-size:15px;font-variant-numeric:tabular-nums;">'+_ctsNum(o.tot)+'</b> <span style="font-size:11px;color:var(--text-secondary);">'+esc(o.un)+'</span></td></tr>').join('')+
+      '</tbody></table></div></div>'; };
+  h+=bloco('🧺 Kits', linhas.filter(o=>o.grupo!=='mp'))+bloco('🌾 Matéria-prima', linhas.filter(o=>o.grupo==='mp'));
+  window._ctsCopia={setores, linhas, dia:_ctsHist};
+  return h+'<div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;">'+(setores.length>1?'O mesmo item contado em mais de um setor aparece numa linha só, com a quantidade de cada um e a soma.':'')+' <b style="color:#b45309;">✎</b> = quantidade lançada à mão pelo admin. “…” ao lado do setor, na faixa de dias, indica contagem ainda não finalizada.</div>';
+}
+/* quantidade manual do admin, direto do histórico: escolhe o setor, o item e a quantidade */
+let _ctsMan={setor:'quadra', busca:''};
+function ctsManual(){
+  if(window.adminMode!==true) return;
+  _ctsMan={setor:_ctsSetor, busca:''};
+  document.getElementById('cts-man')?.remove();
+  const ov=document.createElement('div'); ov.id='cts-man';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:560px;width:100%;height:min(90vh,760px);display:flex;flex-direction:column;overflow:hidden;" id="cts-man-corpo"></div>';
+  document.body.appendChild(ov); _ctsManPintar();
+}
+function ctsManSet(campo, v){ _ctsMan[campo]=v; _ctsManPintar(campo==='busca'); }
+function _ctsManPintar(soLista){
+  const corpo=document.getElementById('cts-man-corpo'); if(!corpo) return;
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const setor=_ctsMan.setor, d=_ctsDoc(setor,_ctsHist)||{itens:{}};
+  // primeiro o que é da lista do setor; depois o resto do cadastro
+  const daLista=_ctsLista(setor,'kits').concat(_ctsLista(setor,'mp')), chaves=new Set(daLista.map(x=>x.key));
+  const resto=['kit','recheio','massa'].flatMap(t=>_ctsCatalogo(t)).concat(_ctsMpCatalogo()).filter(x=>!chaves.has(x.key));
+  const q=_normNome(_ctsMan.busca||'').trim();
+  const vis=daLista.map(x=>({...x, da:true})).concat(resto).filter(x=>!q || _normNome(x.nome+' '+x.cod).includes(q)).slice(0,150);
+  window._ctsManVis=vis;
+  const lista=vis.length?vis.map((x,i)=>{ const v=(d.itens||{})[x.key], tem=v && v.qtd!==null && v.qtd!==undefined;
+      return '<button onclick="ctsManEscolher('+i+')" style="display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:10px 2px;border:none;border-bottom:1px solid #f1f5f9;background:none;cursor:pointer;font-family:inherit;font-size:14px;">'+
+        '<span style="flex:1;min-width:0;"><b style="font-weight:650;">'+esc(x.nome)+'</b><span style="display:block;font-size:11.5px;color:#64748b;">'+(x.grupo==='mp'?'matéria-prima':CTS_TIPO[x.tipo].rot)+(x.cod?(' · cód '+esc(x.cod)):'')+(x.da?'':' · fora da lista do setor')+'</span></span>'+
+        '<span style="flex:0 0 auto;text-align:right;font-size:13px;color:'+(tem?'#15803d':'#94a3b8')+';font-weight:700;">'+(tem?(_ctsNum(v.qtd)+' '+esc(x.un)):'não contado')+'</span><span style="color:#0f766e;font-weight:800;">✎</span></button>'; }).join('')
+    :'<div style="padding:30px 10px;text-align:center;color:#64748b;font-size:13.5px;">Nada com esse nome.</div>';
+  if(soLista && document.getElementById('cts-man-lista')){ document.getElementById('cts-man-lista').innerHTML=lista; return; }
+  corpo.innerHTML='<div style="padding:18px 20px 12px;"><div style="font-size:18px;font-weight:800;">✎ Quantidade manual · '+_ctsHist+'</div>'+
+      '<div style="font-size:12.5px;color:#64748b;margin-top:3px;">Escolha o setor e o item. A quantidade que você digitar passa a valer para aquele setor neste dia, marcada como lançamento manual.</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;">'+Object.keys(CTS).map(k=>'<button onclick="ctsManSet(\'setor\',\''+k+'\')" style="border:1px solid '+(setor===k?'#0f766e':'#d1d5db')+';background:'+(setor===k?'#0f766e':'#fff')+';color:'+(setor===k?'#fff':'#475569')+';border-radius:99px;padding:8px 13px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;">'+CTS[k].ic+' '+CTS[k].nome+'</button>').join('')+'</div>'+
+      '<input type="search" id="cts-man-busca" placeholder="🔍 Buscar item por nome ou código" value="'+esc(_ctsMan.busca||'')+'" oninput="ctsManSet(\'busca\',this.value)" style="width:100%;box-sizing:border-box;margin-top:10px;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #d1d5db;"></div>'+
+    '<div id="cts-man-lista" style="flex:1;overflow:auto;padding:0 20px;border-top:1px solid #eef2f7;">'+lista+'</div>'+
+    '<div style="padding:12px 20px 16px;border-top:1px solid #eef2f7;"><button class="btn btn-secondary" style="width:100%;margin:0;" onclick="document.getElementById(\'cts-man\').remove()">Fechar</button></div>';
+}
+async function ctsManEscolher(i){
+  if(window.adminMode!==true) return;
+  const x=(window._ctsManVis||[])[i]; if(!x) return;
+  const setor=_ctsMan.setor, dia=_ctsHist, d=_ctsDoc(setor,dia), v=((d||{}).itens||{})[x.key], tem=v && v.qtd!==null && v.qtd!==undefined;
+  const t=prompt(x.nome+' · '+CTS[setor].nome+' · '+dia+'\n\n'+(tem?('Contado hoje: '+_ctsNum(v.qtd)+' '+x.un+'\n'):'Ainda não contado.\n')+'\nNova quantidade (em '+x.un+'):', tem?String(v.qtd).replace('.',','):'');
+  if(t===null) return;
+  const q=parseFloat(String(t).trim().replace(',','.'));
+  if(!isFinite(q) || q<0){ alert('Quantidade inválida.'); return; }
+  const reg={qtd:q, nome:x.nome, cod:x.cod, un:x.un, grupo:x.grupo, tipo:x.tipo, em:agora(), por:_demAutor(), manual:true, ...(tem?{antes:v.qtd}:{})};
+  try{
+    await setDoc(doc(db,'contagemSetor',_ctsIdDoc(setor,dia)),{setor, data:dia, dataN:_erNum(dia), itens:{[x.key]:reg}, atualizadoEm:agora()},{merge:true});
+    let dd=d; if(!dd){ dd={id:_ctsIdDoc(setor,dia), setor, data:dia, itens:{}}; _ctsDocs.push(dd); } dd.itens=dd.itens||{}; dd.itens[x.key]=reg;
+  }catch(e){ alert('Não consegui salvar: '+((e&&(e.code||e.message))||e)); return; }
+  document.getElementById('cts-man')?.remove(); renderCts();
+}
+Object.assign(window,{ctsManual, ctsManSet, ctsManEscolher});
+async function ctsCopiar(){
+  const c=window._ctsCopia; if(!c) return;
+  const cab=['Item','Código','Unidade'].concat(c.setores.length>1?c.setores.map(s=>CTS[s].nome):[]).concat([c.setores.length>1?'Total':'Quantidade']);
+  const txt=[cab.join('\t')].concat(c.linhas.map(o=>[o.nome,o.cod,o.un].concat(c.setores.length>1?c.setores.map(s=>o.por[s]!==undefined?String(o.por[s]).replace('.',','):''):[]).concat([String(o.tot).replace('.',',')]).join('\t'))).join('\n');
+  try{ await navigator.clipboard.writeText(txt); alert('✓ Copiado. Cole no Excel: '+c.linhas.length+' linha(s) da contagem de '+c.dia+'.'); }
+  catch(e){ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); alert('✓ Copiado.'); }catch(_){ alert('Não consegui copiar.'); } ta.remove(); }
+}
+window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
 
 /* ══ OPERADOR DA EMBALAGEM (setor) ══════════════════════════════════
    Tela direta para quem está embalando: procura o produto, escolhe o
@@ -14421,6 +14786,9 @@ async function subtrairContagem(cod){
 function renderContagemHist(){
   const el=document.getElementById('cont-hist-content');
   const sub=document.getElementById('cont-hist-sub');
+  // com uma contagem aberta, a tela continua nela quando chegam dados novos (antes voltava sozinha para a lista)
+  if(window._contDetFid && contagens.some(c=>c.firestoreId===window._contDetFid)){ verDetalheContagem(window._contDetFid); return; }
+  window._contDetFid='';
   // as cópias feitas nos Ajustes de Contagem só aparecem lá
   const reais=contagens.filter(c=>!c.copiaDe);
   if(sub)sub.textContent=reais.length+' contagem(ns) salva(s)';
@@ -14481,21 +14849,87 @@ function verDetalheContagem(fid){
   const c=contagens.find(function(x){return x.firestoreId===fid;});
   if(!c)return;
   const el=document.getElementById('cont-hist-content');
-  const itensArr=Object.entries(c.itens||{});
+  const adm=window.adminMode===true;
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const itensArr=Object.entries(c.itens||{}).sort((a,b)=>String(a[1].nome||'').localeCompare(String(b[1].nome||''),'pt-BR'));
+  window._contDetFid=fid;
   el.innerHTML='<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">'+
-    '<button onclick="renderContagemHist()" style="background:none;border:1px solid #0891b2;color:#0891b2;font-size:13px;padding:7px 14px;border-radius:8px;cursor:pointer;font-family:inherit;">← Voltar</button>'+
-    '<button onclick="imprimirContagemPDF(\''+fid+'\')" style="background:#0891b2;border:none;color:#fff;font-size:13px;font-weight:600;padding:7px 14px;border-radius:8px;cursor:pointer;font-family:inherit;">🖨️ Imprimir PDF</button>'+
+    '<button onclick="window._contDetFid=\'\';renderContagemHist()" style="flex:1;min-width:120px;padding:10px;border:1px solid var(--border);background:#fff;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">← Voltar</button>'+
+    '<button onclick="imprimirContagemPDF(\''+fid+'\')" style="flex:1;min-width:120px;padding:10px;border:1px solid var(--border);background:#fff;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">🖨️ Imprimir PDF</button>'+
+    (adm?'<button onclick="contManualItem(\''+fid+'\')" style="flex:1 1 100%;padding:11px;border:1.5px solid #0891b2;background:#ecfeff;color:#0e7490;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;font-family:inherit;">＋ Incluir um item que não foi contado</button>':'')+
     '</div>'+
-    '<div style="font-size:14px;font-weight:600;color:#0891b2;margin-bottom:10px;">'+grupoNome(c.grupo)+' · '+c.data+'</div>'+
-    itensArr.map(function(entry){
+    '<div style="font-size:15px;font-weight:700;margin-bottom:4px;">'+grupoNome(c.grupo)+' · '+c.data+'</div>'+
+    (adm?'<div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">Como admin, você pode somar ou descontar uma quantidade em qualquer item (botão “± quantidade”). Fica registrado como lançamento manual.</div>':'<div style="height:8px;"></div>')+
+    (itensArr.length?itensArr.map(function(entry){
       const cod=entry[0],reg=entry[1];
       return '<div class="reg-item" style="border-left-color:#0891b2;">'+
-        '<div class="reg-header"><span class="reg-produto">'+reg.nome+'</span><span style="font-size:13px;font-weight:700;color:#0891b2;">'+reg.total+'</span></div>'+
-        '<div style="font-size:12px;color:var(--text-secondary);">'+
-        (reg.parciais||[]).map(function(p){return p.hora+': +'+p.qtd;}).join(' · ')+
-        '</div></div>';
-    }).join('');
+        '<div class="reg-header"><span class="reg-produto">'+esc(reg.nome)+'</span><span style="font-size:16px;font-weight:700;color:#0891b2;">'+reg.total+'</span></div>'+
+        '<div style="font-size:11.5px;color:var(--text-secondary);margin-top:4px;line-height:1.6;">'+
+        (reg.parciais||[]).map(function(p){ return p.manual?('<span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 6px;font-weight:700;">✎ '+esc(String(p.hora||'').slice(0,16))+': '+(p.qtd>0?'+':'')+p.qtd+' · manual'+(p.por?(' · '+esc(p.por)):'')+(p.motivo?(' · '+esc(p.motivo)):'')+'</span>'):(esc(p.hora)+': +'+p.qtd); }).join(' · ')+
+        '</div>'+
+        (adm?'<button onclick="contManualSomar(\''+fid+'\',\''+escapeJsStr(cod)+'\')" style="margin-top:8px;padding:8px 12px;border:1px solid #0891b2;background:#fff;color:#0e7490;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">± quantidade</button>':'')+
+        '</div>';
+    }).join(''):'<div class="empty">Nenhum item nesta contagem.</div>');
 }
+/* ── quantidade manual numa contagem já feita (só o admin) ── */
+async function _contManualGravar(c, cod, nome, qtd, motivo){
+  const itens=JSON.parse(JSON.stringify(c.itens||{}));
+  const reg=itens[cod]||{nome:nome, parciais:[], total:0};
+  const novo=(Number(reg.total)||0)+qtd;
+  if(novo<0){ alert('O total não pode ficar negativo.\n\n'+nome+' tem '+(reg.total||0)+' contado(s); o máximo a descontar é '+(reg.total||0)+'.'); return false; }
+  reg.parciais=(reg.parciais||[]).concat([{qtd, hora:agora(), manual:true, por:_demAutor(), ...(motivo?{motivo}:{})}]);
+  reg.total=novo; reg.nome=reg.nome||nome;
+  itens[cod]=reg;
+  try{ await updateDoc(doc(db,'contagens',c.firestoreId),{itens, editadoEm:agora(), editadoPor:_demAutor()}); c.itens=itens; return true; }
+  catch(e){ alert('Não consegui salvar: '+((e&&(e.code||e.message))||e)); return false; }
+}
+async function contManualSomar(fid, cod){
+  if(window.adminMode!==true) return;
+  const c=contagens.find(x=>x.firestoreId===fid); if(!c) return; const reg=(c.itens||{})[cod]; if(!reg) return;
+  const t=prompt('Quantidade manual em “'+reg.nome+'”\n\nContado até agora: '+reg.total+'\n\nDigite quanto SOMAR. Para descontar, use o sinal de menos (ex.: -5).','');
+  if(t===null) return;
+  const q=parseFloat(String(t).trim().replace(',','.'));
+  if(!isFinite(q) || q===0){ alert('Digite um número diferente de zero.'); return; }
+  const motivo=prompt('Motivo (opcional):','')||'';
+  if(await _contManualGravar(c, cod, reg.nome, q, motivo.trim())) verDetalheContagem(fid);
+}
+function contManualItem(fid){
+  if(window.adminMode!==true) return;
+  const c=contagens.find(x=>x.firestoreId===fid); if(!c) return;
+  const ja=new Set(Object.keys(c.itens||{}).map(String));
+  const lista=(CONTAGEM_ITENS[c.grupo]||[]).map(x=>(typeof x==='string')?{cod:x, nome:x}:{cod:String(x.cod||x.codigo||x.nome||''), nome:x.nome||String(x.cod||'')}).filter(x=>x.cod && !ja.has(x.cod));
+  window._contManLista=lista;
+  document.getElementById('cont-man')?.remove();
+  const ov=document.createElement('div'); ov.id='cont-man';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:520px;width:100%;height:min(88vh,700px);display:flex;flex-direction:column;overflow:hidden;">'+
+    '<div style="padding:18px 20px 12px;"><div style="font-size:18px;font-weight:800;">＋ Incluir item na contagem</div>'+
+      '<div style="font-size:12.5px;color:#64748b;margin-top:3px;">'+grupoNome(c.grupo)+' · '+c.data+' · itens do grupo que ainda não foram contados</div>'+
+      '<input type="search" id="cont-man-busca" placeholder="🔍 Buscar por nome ou código" oninput="_contManPintar(\''+fid+'\')" style="width:100%;box-sizing:border-box;margin-top:12px;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #d1d5db;"></div>'+
+    '<div id="cont-man-lista" style="flex:1;overflow:auto;padding:0 20px;border-top:1px solid #eef2f7;"></div>'+
+    '<div style="padding:12px 20px 16px;border-top:1px solid #eef2f7;"><button class="btn btn-secondary" style="width:100%;margin:0;" onclick="document.getElementById(\'cont-man\').remove()">Fechar</button></div></div>';
+  document.body.appendChild(ov); _contManPintar(fid);
+}
+function _contManPintar(fid){
+  const el=document.getElementById('cont-man-lista'); if(!el) return;
+  const q=_normNome((document.getElementById('cont-man-busca')||{}).value||'').trim();
+  const vis=(window._contManLista||[]).filter(x=>!q || _normNome(x.nome+' '+x.cod).includes(q)).slice(0,200);
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  el.innerHTML=vis.length?vis.map((x,i)=>'<button onclick="contManualEscolher(\''+fid+'\','+((window._contManLista||[]).indexOf(x))+')" style="display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:11px 2px;border:none;border-bottom:1px solid #f1f5f9;background:none;cursor:pointer;font-family:inherit;font-size:14px;">'+
+      '<span style="flex:1;min-width:0;"><b style="font-weight:650;">'+esc(x.nome)+'</b>'+(x.cod!==x.nome?('<span style="display:block;font-size:11.5px;color:#64748b;">cód '+esc(x.cod)+'</span>'):'')+'</span><span style="color:#0891b2;font-weight:700;">＋</span></button>').join('')
+    :'<div style="padding:30px 10px;text-align:center;color:#64748b;font-size:13.5px;">'+((window._contManLista||[]).length?'Nada com esse nome.':'Todos os itens deste grupo já estão na contagem. Use “± quantidade” no item.')+'</div>';
+}
+async function contManualEscolher(fid, idx){
+  const c=contagens.find(x=>x.firestoreId===fid), x=(window._contManLista||[])[idx]; if(!c || !x) return;
+  const t=prompt('Quantidade de “'+x.nome+'” (lançamento manual):','');
+  if(t===null) return;
+  const q=parseFloat(String(t).trim().replace(',','.'));
+  if(!isFinite(q) || q<0){ alert('Quantidade inválida.'); return; }
+  const motivo=prompt('Motivo (opcional):','')||'';
+  if(await _contManualGravar(c, x.cod, x.nome, q, motivo.trim())){ document.getElementById('cont-man')?.remove(); verDetalheContagem(fid); }
+}
+Object.assign(window,{contManualSomar, contManualItem, contManualEscolher, _contManPintar});
 function imprimirContagemPDF(fid){
   const c=contagens.find(function(x){return x.firestoreId===fid;});
   if(!c){ return; }
