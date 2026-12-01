@@ -5782,7 +5782,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='01/12/2026 · 49';
+  var VERSAO='01/12/2026 · 50';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -10531,7 +10531,14 @@ function _p3Painel(){
     '<div style="display:flex;gap:6px;margin-top:7px;"><button class="pt-btn" style="flex:1;" onclick="p3CenNovo()" title="Cria uma cópia deste cenário para testar mudanças">＋ Copiar</button><button class="pt-btn" style="flex:1;" onclick="p3CenRenomear()"'+(c&&c.travado?' disabled':'')+'>Renomear</button><button class="pt-btn" onclick="p3CenApagar()" aria-label="Apagar cenário"'+(c&&c.travado?' disabled':'')+'>🗑</button></div>';
   if(c && c.travado) h+='<div id="p3-trava" style="margin-top:10px;border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:11px 12px;font-size:12.5px;line-height:1.5;"><b>🔒 Este é o original</b><br>É a planta como você enviou. Não pode ser alterado nem apagado.'+
     '<button class="pt-btn pri" style="width:100%;margin-top:9px;" onclick="p3CenNovo()">＋ Criar uma cópia para modificar</button></div>';
-  if(varios){
+  if(_p3.ferr==='fluxo'){
+    const np=(_p3.fluxoTmp||[]).length/2;
+    h+='<div style="'+rot+'">NOVO FLUXO</div>'+
+      '<div style="font-size:12.5px;color:var(--sk-sub);line-height:1.5;">Escolha a cor e toque na planta em cada ponto do caminho, na ordem em que a pessoa anda.</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">'+P3_CORES_FLUXO.map(cor=>'<button onclick="p3FluxoCorNova(\''+cor+'\')" aria-label="Cor '+cor+'" aria-pressed="'+(_p3.fluxoCor===cor)+'" style="width:30px;height:30px;border-radius:50%;border:3px solid '+(_p3.fluxoCor===cor?'#141414':'#e5e5e5')+';background:'+cor+';cursor:pointer;"></button>').join('')+'</div>'+
+      '<div style="font-size:12.5px;margin-top:10px;"><b>'+np+'</b> ponto(s) marcado(s)'+(np<2?' · marque pelo menos dois':'')+'</div>'+
+      '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn pri" style="flex:1;" onclick="p3FluxoConcluir()"'+(np<2?' disabled':'')+'>✓ Concluir</button><button class="pt-btn" style="flex:1;" onclick="p3FluxoCancelar()">Cancelar</button></div>';
+  } else if(varios){
     h+='<div style="'+rot+'">'+_p3.sels.length+' OBJETOS SELECIONADOS</div>'+
       '<div style="font-size:12.5px;color:var(--sk-sub);line-height:1.5;">Arraste qualquer um deles para mover todos juntos, ou use as setas do teclado.</div>'+
       '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn" style="flex:1;" onclick="p3GirarGrupo()">↻ Girar o grupo 90°</button><button class="pt-btn" style="flex:1;" onclick="p3Duplicar()">⧉ Duplicar</button></div>'+
@@ -10589,11 +10596,12 @@ function _p3Painel(){
         (okTudo?'✓ Nenhum choque e nenhuma passagem abaixo de '+String(_p3.passMin).replace('.',',')+' m.'
           :('<b>'+(nC?(nC+' choque'+(nC>1?'s':'')):'')+(nC&&nE?' · ':'')+(nE?(nE+' passage'+(nE>1?'ns':'m')+' estreita'+(nE>1?'s':'')):'')+'</b>'))+'</div>'+
       A.choques.slice(0,12).map(x=>'<button onclick="p3Sel(\''+x.a+'\',true)" style="display:block;width:100%;text-align:left;border:none;background:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:12.5px;color:#b91c1c;border-bottom:1px solid var(--sk-linha);">⛔ <b>'+esc(x.na)+'</b> '+(x.b===''?'atravessa ':'em cima de ')+esc(x.nb)+'</button>').join('')+
-      A.estreitas.slice(0,16).map(x=>'<button onclick="p3Sel(\''+x.a+'\',true)" style="display:block;width:100%;text-align:left;border:none;background:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:12.5px;color:#b45309;border-bottom:1px solid var(--sk-linha);">↔ <b>'+String(x.gap.toFixed(2)).replace('.',',')+' m</b> entre '+esc(x.na)+' e '+esc(x.nb)+'</button>').join('');
+      A.estreitas.slice(0,16).map(x=>'<button onclick="p3Sel(\''+x.a+'\',true)" style="display:block;width:100%;text-align:left;border:none;background:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:12.5px;color:#78716c;border-bottom:1px solid var(--sk-linha);">↔ <b style="color:#92400e;">'+String(x.gap.toFixed(2)).replace('.',',')+' m</b> entre '+esc(x.na)+' e '+esc(x.nb)+'</button>').join('');
   }
   h+='<div style="'+rot+'">INCLUIR NA PLANTA</div><input class="pt-ctl" type="search" placeholder="Buscar…" oninput="p3Busca(this.value)" style="width:100%;margin-bottom:8px;">'+
     '<div id="p3-cat" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">'+_p3CatHtml('')+'</div>'+
-    ((c&&(c.fluxos||[]).length)?('<div style="'+rot+'">FLUXOS · '+c.fluxos.length+'</div>'+c.fluxos.map(f=>'<button onclick="p3FluxoSel(\''+f.id+'\')" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(f.id===_p3.selFluxo?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);"><i style="width:18px;height:4px;border-radius:2px;background:'+f.cor+';flex:0 0 18px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(f.nome)+'</span></button>').join('')):'')+
+    ((c&&!c.travado)?('<div style="'+rot+'">FLUXOS · '+(c.fluxos||[]).length+'</div>'+(c.fluxos||[]).map(f=>'<button onclick="p3FluxoSel(\''+f.id+'\')" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(f.id===_p3.selFluxo?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);"><i style="width:18px;height:4px;border-radius:2px;background:'+f.cor+';flex:0 0 18px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(f.nome)+'</span></button>').join('')+
+      (_p3.ferr==='fluxo'?'':'<button class="pt-btn" style="width:100%;margin-top:6px;" onclick="p3Ferr(\'fluxo\')">＋ '+((c.fluxos||[]).length?'Outro fluxo, com outra cor':'Novo fluxo')+'</button>')):'')+
     '<div style="'+rot+'">NESTE CENÁRIO · '+(c?c.objs.length:0)+' objeto(s) · '+(c?(c.portas||[]).length:0)+' porta(s) nova(s)</div>'+
     (c&&c.objs.length?c.objs.slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true})).map(x=>'<button onclick="p3Sel(\''+x.id+'\',true,event)" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(_p3.sels.includes(x.id)?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);">'+
         '<i style="width:12px;height:12px;border-radius:4px;background:'+x.cor+';border:1px solid #d4d4d4;flex:0 0 12px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(x.nome)+'</span><span style="color:var(--sk-mut);font-size:11px;">'+x.w+'×'+x.d+'</span></button>').join(''):'<div style="font-size:12.5px;color:var(--sk-sub);">Nenhum objeto ainda.</div>')+
@@ -10755,14 +10763,20 @@ function _p3Folgas(c, o){
    percurso e pontos que andam devagar por ele. É só um desenho: não
    bloqueia nem confere nada. Os pontos ficam numa lista corrida
    [x1, z1, x2, z2, …]. */
-const P3_CORES_FLUXO=['#2563eb','#16a34a','#f59e0b','#dc2626','#7c3aed','#0e7490'];
+const P3_CORES_FLUXO=['#2563eb','#16a34a','#f59e0b','#dc2626','#7c3aed','#0e7490','#db2777','#475569'];
+/* a próxima cor ainda não usada neste cenário (para o fluxo novo não nascer igual a outro) */
+function _p3CorLivre(){ const usadas=new Set((((_p3Cen()||{}).fluxos)||[]).map(f=>f.cor)); return P3_CORES_FLUXO.find(c=>!usadas.has(c)) || P3_CORES_FLUXO[(((_p3Cen()||{}).fluxos)||[]).length%P3_CORES_FLUXO.length]; }
+function p3FluxoCorNova(c){ _p3.fluxoCor=c; _p3Painel(); _p3Montar(); }
+function p3FluxoCancelar(){ _p3.ferr=''; _p3.fluxoTmp=null; _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3FluxoConcluir(){ _p3FluxoConcluir(); }
+Object.assign(window,{p3FluxoCorNova,p3FluxoCancelar,p3FluxoConcluir});
 function p3VerFluxo(){ _p3.verFluxo=!_p3.verFluxo; _p3Barra(); _p3Montar(); }
 function p3FluxoSel(id){ _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; _p3.selFluxo=(_p3.selFluxo===id?'':id); _p3.verFluxo=true; _p3Barra(); _p3Painel(); _p3Montar(); }
 function _p3FluxoConcluir(){
   const c=_p3Cen(), t=_p3.fluxoTmp; if(!c || !t || t.length<4){ alert('Marque pelo menos dois pontos do caminho.'); return; }
   const n=(c.fluxos||[]).length;
   const nome=prompt('Nome deste fluxo:\n\n(Ex.: Entrada dos funcionários, Matéria-prima até a cozinha, Produto pronto até a expedição)','Fluxo '+(n+1)); if(nome===null) return;
-  const f={id:'f'+Date.now().toString(36), nome:(nome.trim()||('Fluxo '+(n+1))), cor:P3_CORES_FLUXO[n%P3_CORES_FLUXO.length], pts:t.slice()};
+  const f={id:'f'+Date.now().toString(36), nome:(nome.trim()||('Fluxo '+(n+1))), cor:_p3.fluxoCor||_p3CorLivre(), pts:t.slice()};
   c.fluxos.push(f); _p3.fluxoTmp=null; _p3.ferr=''; _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; _p3.selFluxo=f.id; _p3.verFluxo=true; _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar();
 }
 function p3FluxoProp(campo, v){ const c=_p3Cen(), f=c&&c.fluxos.find(x=>x.id===_p3.selFluxo); if(!f) return; if(!_p3Pode()){ _p3Painel(); return; }
@@ -10788,7 +10802,7 @@ function _p3Tecla(ev){
   if(document.getElementById('cts-pk') || !_p3Cen()) return;
   const c=_p3Cen(), l=_p3Sels(), porta=c.portas.find(x=>x.id===_p3.selPorta), rotu=(c.rotulos||[]).find(x=>x.id===_p3.selRot), flx=(c.fluxos||[]).find(x=>x.id===_p3.selFluxo), T=_p3.three;
   if(_p3.ferr==='fluxo' && ev.key==='Enter'){ ev.preventDefault(); _p3FluxoConcluir(); return; }
-  if(_p3.ferr==='fluxo' && ev.key==='Backspace' && _p3.fluxoTmp && _p3.fluxoTmp.length){ ev.preventDefault(); _p3.fluxoTmp.splice(-2,2); _p3Barra(); _p3Montar(); return; }
+  if(_p3.ferr==='fluxo' && ev.key==='Backspace' && _p3.fluxoTmp && _p3.fluxoTmp.length){ ev.preventDefault(); _p3.fluxoTmp.splice(-2,2); _p3Barra(); _p3Painel(); _p3Montar(); return; }
   if((ev.ctrlKey||ev.metaKey) && !ev.altKey && (ev.key==='z'||ev.key==='Z')){ ev.preventDefault(); if(ev.shiftKey) p3Refazer(); else p3Desfazer(); return; }
   if((ev.ctrlKey||ev.metaKey) && (ev.key==='y'||ev.key==='Y')){ ev.preventDefault(); p3Refazer(); return; }
   const seta={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[ev.key];
@@ -10846,7 +10860,8 @@ function p3Paredes(v){ _p3.paredes=v; _p3Barra(); _p3Montar(); }
 function p3Ferr(f){ if(f!=='area' && f!=='medir' && _p3.ferr!==f && !_p3Pode()) return;
   if(f==='medir' || f==='calibrar') _p3.medida=null;
   if(f==='fluxo' && _p3.ferr==='fluxo' && _p3.fluxoTmp && _p3.fluxoTmp.length>=4){ _p3FluxoConcluir(); return; }          // o mesmo botão conclui
-  _p3.ferr=(_p3.ferr===f?'':f); _p3.pIni=null; _p3.fluxoTmp=(_p3.ferr==='fluxo')?[]:null; if(_p3.ferr && _p3.vista!=='planta'){ p3Vista('planta'); } _p3Barra(); _p3Montar(); }
+  _p3.ferr=(_p3.ferr===f?'':f); _p3.pIni=null; _p3.fluxoTmp=(_p3.ferr==='fluxo')?[]:null;
+  if(_p3.ferr==='fluxo'){ _p3.fluxoCor=_p3CorLivre(); _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; _p3.selFluxo=''; } if(_p3.ferr && _p3.vista!=='planta'){ p3Vista('planta'); } _p3Barra(); _p3Painel(); _p3Montar(); }
 function p3Centralizar(){ const T=_p3.three; if(!T) return; T.alvo.x=8.58; T.alvo.z=6.1; T.dist=_p3.vista==='planta'?22:24; _p3Camera(); }
 function p3Cenario(k){ if(!_p3.dados.cenarios[k]) return; _p3.cen=k; _p3.ferr=''; _p3.pIni=null; _p3.status=''; _p3Selecionar([]); _p3Status(); _p3Barra(); _p3Painel(); _p3Montar(); }
 function p3CenNovo(){ const c=_p3Cen(); if(!c) return; const nome=prompt('Nome do novo cenário (cópia de “'+c.nome+'”):', c.travado?(_p3.dados.ordem.length<2?'Layout atual':('Proposta '+(_p3.dados.ordem.length-1))):('Proposta '+(_p3.dados.ordem.length-1))); if(!nome||!nome.trim()) return;
@@ -10938,7 +10953,7 @@ function _p3Iniciar(){
     else if(modo==='nome' && ini && !ini.moveu){ const pc=noChao(ev); if(pc) _p3RotNovo(pc); }
     else if(modo==='fluxo' && ini && !ini.moveu){ const pc=noChao(ev); if(pc && _p3.fluxoTmp){ const x=_p3Arr(pc.x), z=_p3Arr(pc.z), t=_p3.fluxoTmp, n=t.length;
         if(n>=4 && Math.hypot(x-t[n-2], z-t[n-1])<0.25){ _p3FluxoConcluir(); }                    // tocar de novo no último ponto conclui
-        else { t.push(x,z); _p3Barra(); _p3Montar(); } } }
+        else { t.push(x,z); _p3Barra(); _p3Painel(); _p3Montar(); } } }
     else if(modo==='ptfluxo' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
     else if(modo==='medir' && ini && !ini.moveu){ const pc=noChao(ev); if(pc){ const pt={x:Math.round(pc.x*100)/100, z:Math.round(pc.z*100)/100};
         if(!_p3.medida || _p3.medida.b) _p3.medida={a:pt, b:null}; else _p3.medida.b=pt;
@@ -10976,11 +10991,11 @@ function _p3Desenhar(){ const T=_p3.three; if(T) T.renderer.render(T.scene,T.cam
 /* onde um ponto do chão (x, z em metros) aparece na tela — usado nos testes e para posicionar avisos */
 window.p3NaTela=(x,z)=>{ const T=_p3.three; if(!T) return null; const v=new T.THREE.Vector3(x,0,z).project(T.camera), r=T.renderer.domElement.getBoundingClientRect(); return {x:r.left+(v.x+1)/2*r.width, y:r.top+(1-v.y)/2*r.height}; };
 window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, travado:_p3Travado(), esc:(_p3Cen()||{}).esc||1, escOrig:_p3.escOrig, medida:_p3.medida?JSON.parse(JSON.stringify(_p3.medida)):null, analise:(()=>{ const c=_p3Cen(); if(!c) return null; const A=_p3Analise(c); return {choques:A.choques.map(x=>x.na+' × '+x.nb), estreitas:A.estreitas.map(x=>x.na+' ↔ '+x.nb+' = '+x.gap.toFixed(2))}; })(), paredes:(_p3Cen()||{paredes:[]}).paredes.map(p=>p.slice()), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, grades:(_p3Cen()||{paredes:[]}).paredes.filter(p=>p[4]==='g').length, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), fluxos:((_p3Cen()||{}).fluxos||[]).map(f=>({...f, pts:f.pts.slice()})), selFluxo:_p3.selFluxo, fluxoTmp:_p3.fluxoTmp?_p3.fluxoTmp.slice():null, animados:_p3.three?(_p3.three.fluxAnim||[]).length:0, selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
-function _p3Rotulo(txt, sub, escala, destaque){
+function _p3Rotulo(txt, sub, escala, destaque, corTexto){
   const THREE=window.THREE, cv=document.createElement('canvas'); cv.width=512; cv.height=160; const g=cv.getContext('2d');
   if(destaque){ g.fillStyle='rgba(245,158,11,.28)'; g.strokeStyle='#f59e0b'; g.lineWidth=6; const rr=(x,y,w,h,r)=>{ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }; rr(8,8,496,144,30); g.fill(); g.stroke(); }
   let tam=54; g.font='700 '+tam+'px Inter,system-ui,Arial'; while(tam>26 && g.measureText(txt).width>480){ tam-=4; g.font='700 '+tam+'px Inter,system-ui,Arial'; }      // nome comprido encolhe para caber
-  g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=10; g.strokeStyle='rgba(255,255,255,.92)'; g.fillStyle='#141414';
+  g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=10; g.strokeStyle='rgba(255,255,255,.92)'; g.fillStyle=corTexto||'#141414';
   g.lineJoin='round'; g.strokeText(txt,256,sub?58:80); g.fillText(txt,256,sub?58:80);
   if(sub){ g.font='500 38px Inter,system-ui,Arial'; g.fillStyle='#525252'; g.strokeText(sub,256,116); g.fillText(sub,256,116); }
   const tx=new THREE.CanvasTexture(cv), sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tx, transparent:true, depthTest:false})); sp.scale.set(3.2*escala,1.0*escala,1); sp.renderOrder=10; return sp;
@@ -11045,7 +11060,7 @@ function _p3Montar(){
     if(sel||previa){ for(let i=0;i<pts.length;i+=2){ const bo=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.15,0.08,18), new THREE.MeshBasicMaterial({color:i===0?0x141414:new THREE.Color(cor)})); bo.position.set(pts[i],0.06,pts[i+1]); bo.userData.i=i; G.add(bo); if(sel) T.malhasPtFluxo.push(bo); } } };
   if(_p3.verFluxo) (c.fluxos||[]).forEach(f=>{ const sel=f.id===_p3.selFluxo; faixa(f.pts,f.cor,sel,f.id,false);
     if(sel){ const l=_p3Rotulo(f.nome,'',0.5,true); l.position.set(f.pts[0],0.9,f.pts[1]); G.add(l); } });
-  if(_p3.ferr==='fluxo' && _p3.fluxoTmp && _p3.fluxoTmp.length) faixa(_p3.fluxoTmp,'#f59e0b',false,'',true);
+  if(_p3.ferr==='fluxo' && _p3.fluxoTmp && _p3.fluxoTmp.length) faixa(_p3.fluxoTmp,_p3.fluxoCor||'#f59e0b',false,'',true);
   if(T.fluxAnim.length) _p3Animar();
   T.malhasPonta=[];
   if(_p3.selParede>=0 && c.paredes[_p3.selParede]){ const p=c.paredes[_p3.selParede], ativa=_p3.paredePonta===0?0:1;
@@ -11062,20 +11077,21 @@ function _p3Montar(){
   if(_p3.pIni){ const mm=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.14,0.3,16), new THREE.MeshBasicMaterial({color:0xf59e0b})); mm.position.set(_p3.pIni.x,0.15,_p3.pIni.z); G.add(mm); }
   // objetos: cada um num grupo (caixa + arestas + nome), para andar inteiro ao arrastar
   const AN=_p3.conferir?_p3Analise(c):{choques:[],idsChoque:new Set(),estreitas:[]};
-  const cota=(x1,z1,x2,z2,txt,cor,y)=>{ const len=Math.hypot(x2-x1,z2-z1); if(len<0.02) return;
-    const ln=new THREE.Mesh(new THREE.PlaneGeometry(len,0.035), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, side:THREE.DoubleSide})); ln.rotation.x=-Math.PI/2; ln.rotation.z=-Math.atan2(z2-z1,x2-x1); ln.position.set((x1+x2)/2,y,(z1+z2)/2); ln.renderOrder=8; G.add(ln);
-    [[x1,z1],[x2,z2]].forEach(([x,z])=>{ const tq=new THREE.Mesh(new THREE.CircleGeometry(0.06,14), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, side:THREE.DoubleSide})); tq.rotation.x=-Math.PI/2; tq.position.set(x,y,z); tq.renderOrder=8; G.add(tq); });
-    const l=_p3Rotulo(txt,'',0.42,false); l.position.set((x1+x2)/2,y+0.25,(z1+z2)/2); G.add(l); };
+  const cota=(x1,z1,x2,z2,txt,cor,y,suave)=>{ const len=Math.hypot(x2-x1,z2-z1); if(len<0.02) return;
+    const ln=new THREE.Mesh(new THREE.PlaneGeometry(len,suave?0.022:0.035), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, opacity:suave?0.6:1, side:THREE.DoubleSide})); ln.rotation.x=-Math.PI/2; ln.rotation.z=-Math.atan2(z2-z1,x2-x1); ln.position.set((x1+x2)/2,y,(z1+z2)/2); ln.renderOrder=8; G.add(ln);
+    [[x1,z1],[x2,z2]].forEach(([x,z])=>{ const tq=new THREE.Mesh(new THREE.CircleGeometry(suave?0.04:0.06,14), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, opacity:suave?0.6:1, side:THREE.DoubleSide})); tq.rotation.x=-Math.PI/2; tq.position.set(x,y,z); tq.renderOrder=8; G.add(tq); });
+    const l=_p3Rotulo(txt,'',suave?0.34:0.42,false,suave?'#475569':''); l.position.set((x1+x2)/2,y+0.25,(z1+z2)/2); G.add(l); };
   // passagens estreitas: uma faixa laranja no vão, com a largura escrita
   AN.estreitas.forEach(e=>{ const w=Math.max(0.05,e.x2-e.x1), d=Math.max(0.05,e.z2-e.z1);
-    const fx=new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshBasicMaterial({color:0xf97316, transparent:true, opacity:0.42, depthWrite:false, side:THREE.DoubleSide})); fx.rotation.x=-Math.PI/2; fx.position.set((e.x1+e.x2)/2,0.045,(e.z1+e.z2)/2); fx.renderOrder=4; G.add(fx);
-    const l=_p3Rotulo(e.gap.toFixed(2).replace('.',',')+' m','',0.4,true); l.position.set((e.x1+e.x2)/2,0.5,(e.z1+e.z2)/2); G.add(l); });
+    // um amarelo-claro bem transparente: marca o vão sem brigar com o desenho
+    const fx=new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshBasicMaterial({color:0xfbbf24, transparent:true, opacity:0.16, depthWrite:false, side:THREE.DoubleSide})); fx.rotation.x=-Math.PI/2; fx.position.set((e.x1+e.x2)/2,0.045,(e.z1+e.z2)/2); fx.renderOrder=4; G.add(fx);
+    const l=_p3Rotulo(e.gap.toFixed(2).replace('.',',')+' m','',0.34,false,'#92400e'); l.position.set((e.x1+e.x2)/2,0.3,(e.z1+e.z2)/2); G.add(l); });
   // a medida da régua
   if(_p3.medida && _p3.medida.a){ const A=_p3.medida.a, B=_p3.medida.b;
     if(B) cota(A.x,A.z,B.x,B.z, Math.hypot(B.x-A.x,B.z-A.z).toFixed(2).replace('.',',')+' m', 0xdc2626, 0.09);
     else { const tq=new THREE.Mesh(new THREE.CircleGeometry(0.1,18), new THREE.MeshBasicMaterial({color:0xdc2626, depthTest:false, transparent:true, side:THREE.DoubleSide})); tq.rotation.x=-Math.PI/2; tq.position.set(A.x,0.09,A.z); tq.renderOrder=8; G.add(tq); } }
   // as folgas do objeto selecionado, dos quatro lados
-  if(_p3.sels.length===1){ const os=c.objs.find(x=>x.id===_p3.sels[0]); if(os) _p3Folgas(c,os).forEach(f=>cota(f.x1,f.z1,f.x2,f.z2, f.gap.toFixed(2).replace('.',',')+' m', f.gap<(_p3.passMin||1.2)?0xea580c:0x2563eb, 0.08)); }
+  if(_p3.sels.length===1){ const os=c.objs.find(x=>x.id===_p3.sels[0]); if(os) _p3Folgas(c,os).forEach(f=>cota(f.x1,f.z1,f.x2,f.z2, f.gap.toFixed(2).replace('.',',')+' m', f.gap<(_p3.passMin||1.2)?0xb45309:0x64748b, 0.08, true)); }
   c.objs.forEach(o=>{ const sel=_p3.sels.includes(o.id), bate=AN.idsChoque.has(o.id);
     const gr=new THREE.Group(); gr.position.set(o.x,0,o.z);
     const pessoa=o.forma==='pessoa' || (!o.forma && /^pessoa/i.test(o.nome||'') && o.w<=0.8);
