@@ -3581,6 +3581,14 @@
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
+      <button class="mc-sector-card" style="border-left:4px solid #7c3aed;margin-bottom:10px;" onclick="p3Abrir()">
+        <div class="mc-sector-icon" style="background:#ede9fe;">🧊</div>
+        <div class="mc-sector-info">
+          <div class="mc-sector-title">Planta 3D</div>
+          <div class="mc-sector-desc">Desenho da área em 3D para testar layouts: incluir máquinas, mudar de lugar e comparar cenários</div>
+        </div>
+        <span class="mc-sector-arrow">›</span>
+      </button>
       <button class="mc-sector-card" onclick="qualAbrir()">
         <div class="mc-sector-icon" style="background:#cffafe;">🔬</div>
         <div class="mc-sector-info">
@@ -4984,6 +4992,26 @@
     <div style="flex:1;padding:0;background:#f5f7fb;overflow-y:auto;" id="pe-content"></div>
   </div>
 
+  <!-- PLANTA 3D (admin) -->
+  <div class="screen" id="s-planta3d">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand">
+        <div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div>
+        <div class="mc-brand-text">
+          <div class="mc-brand-name">Monte Castelo</div>
+          <div class="mc-brand-sub">Administrativo</div>
+        </div>
+      </div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info">
+        <div class="mc-page-title">🧊 Planta 3D</div>
+        <div class="mc-page-sub">Planejar o layout: paredes, máquinas e móveis</div>
+      </div>
+    </div>
+    <div style="flex:1;min-height:0;padding:0;overflow:hidden;position:relative;" id="p3-content"></div>
+  </div>
+
   <!-- CONTAGEM POR SETOR (kits e matéria-prima) -->
   <div class="screen" id="s-cts">
     <div class="mc-header">
@@ -5754,7 +5782,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='30/11/2026 · 41';
+  var VERSAO='30/11/2026 · 46';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -10034,13 +10062,16 @@ function _ctsLista(setor, aba){
   if(aba==='mp'){ const quer=new Set(c.mp||[]); return _ctsMpCatalogo().filter(x=>quer.has(x.key)).map(x=>({...x, extra:true})); }
   const fora=new Set(c.kitsFora||[]);
   const base=_ctsCatalogo(CTS[setor].tipo).filter(x=>!fora.has(x.key));
-  const extras=[]; (c.kitsExtra||[]).forEach(k=>{ const tipo=k.split('_')[1]; const it=_ctsCatalogo(tipo).find(x=>x.key===k); if(it && !base.some(b=>b.key===k)) extras.push({...it, extra:true}); });
+  const extras=[]; if(typeof _ctsAdm==='function' && _ctsAdm()) (c.kitsExtra||[]).forEach(k=>{ const tipo=k.split('_')[1]; const it=_ctsCatalogo(tipo).find(x=>x.key===k); if(it && !base.some(b=>b.key===k)) extras.push({...it, extra:true}); });
   return base.concat(extras);
 }
 const _ctsDoc=(setor,dia)=>_ctsDocs.find(d=>d.id===_ctsIdDoc(setor,dia))||null;
+/* só é "admin" nesta tela quem entrou pelo cartão do painel do admin (Contagem dos setores).
+   Pelo cartão de um setor, a tela fica presa naquele setor — mesmo para quem tem acesso de admin. */
+const _ctsAdm=()=>window.adminMode===true && !_ctsFixo;
 function ctsAbrir(setor, fixo){
   _ctsEscutar();
-  _ctsSetor=CTS[setor]?setor:'quadra'; _ctsFixo=fixo!==false && window.adminMode!==true;   // o setor só vê o dele; o admin troca
+  _ctsSetor=CTS[setor]?setor:'quadra'; _ctsFixo=true;                                       // pelo cartão do setor: só aquele setor
   _ctsAba='kits'; _ctsDia=hoje(); _ctsHist='';
   goTo('s-cts'); renderCts();
 }
@@ -10085,7 +10116,8 @@ async function _ctsSalvarCfg(){ try{ await setDoc(doc(db,'configuracoes','contag
 let _ctsPk={itens:[], sel:{}, busca:'', aba:''};
 function ctsIncluir(){
   const setor=_ctsSetor, aba=_ctsAba==='mp'?'mp':'kits', ja=new Set(_ctsLista(setor,aba).map(x=>x.key));
-  const cat=aba==='mp'?_ctsMpCatalogo():['kit','recheio','massa'].flatMap(t=>_ctsCatalogo(t));
+  // o setor só inclui kits do próprio tipo; pelo painel do admin dá para incluir de outros
+  const cat=aba==='mp'?_ctsMpCatalogo():(_ctsAdm()?['kit','recheio','massa']:[CTS[setor].tipo]).flatMap(t=>_ctsCatalogo(t));
   _ctsPk={itens:cat.filter(x=>!ja.has(x.key)), sel:{}, busca:'', aba};
   document.getElementById('cts-pk')?.remove();
   const ov=document.createElement('div'); ov.id='cts-pk';
@@ -10151,7 +10183,7 @@ function renderCts(){
   // quem está digitando não perde o campo quando a tela se atualiza sozinha
   const ae=document.activeElement; if(ae && el.contains(ae) && ae.classList && ae.classList.contains('cts-in') && !renderCts._forcar){ _ctsBarra(); return; }
   const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-  const S=CTS[_ctsSetor], adm=window.adminMode===true;
+  const S=CTS[_ctsSetor], adm=_ctsAdm();
   const tit=document.getElementById('cts-titulo'); if(tit) tit.textContent='🧮 Contagem · '+(_ctsAba==='hist'&&adm&&_ctsUnir?'todos os setores':S.nome);
   const pill=(on,txt,fn)=>'<button onclick="'+fn+'" style="border:none;border-radius:99px;padding:8px 14px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;background:'+(on?'#fff':'none')+';color:'+(on?'var(--text-primary)':'var(--text-secondary)')+';'+(on?'box-shadow:0 1px 3px rgba(15,23,42,.15);':'')+'white-space:nowrap;">'+txt+'</button>';
   const grupo=h=>'<div style="display:inline-flex;background:#eef1f6;border-radius:99px;padding:3px;gap:2px;flex-wrap:wrap;">'+h+'</div>';
@@ -10195,7 +10227,7 @@ function renderCts(){
 }
 /* ── histórico: por dia; o admin pode unificar os setores numa tabela só ── */
 function _ctsHistHtml(esc){
-  const adm=window.adminMode===true;
+  const adm=_ctsAdm();
   const dias=[...new Set(_ctsDocs.filter(d=>d.data && Object.values(d.itens||{}).some(v=>v&&v.qtd!==null&&v.qtd!==undefined) && (adm||d.setor===_ctsSetor)).map(d=>d.data))].sort((a,b)=>_erNum(b)-_erNum(a)).slice(0,60);
   if(!dias.length) return '<div class="card" style="text-align:center;padding:34px;color:var(--text-secondary);">Nenhuma contagem registrada ainda.</div>';
   if(!_ctsHist || !dias.includes(_ctsHist)) _ctsHist=dias[0];
@@ -10235,7 +10267,7 @@ function _ctsHistHtml(esc){
 /* quantidade manual do admin, direto do histórico: escolhe o setor, o item e a quantidade */
 let _ctsMan={setor:'quadra', busca:''};
 function ctsManual(){
-  if(window.adminMode!==true) return;
+  if(!_ctsAdm()) return;
   _ctsMan={setor:_ctsSetor, busca:''};
   document.getElementById('cts-man')?.remove();
   const ov=document.createElement('div'); ov.id='cts-man';
@@ -10269,7 +10301,7 @@ function _ctsManPintar(soLista){
     '<div style="padding:12px 20px 16px;border-top:1px solid #eef2f7;"><button class="btn btn-secondary" style="width:100%;margin:0;" onclick="document.getElementById(\'cts-man\').remove()">Fechar</button></div>';
 }
 async function ctsManEscolher(i){
-  if(window.adminMode!==true) return;
+  if(!_ctsAdm()) return;
   const x=(window._ctsManVis||[])[i]; if(!x) return;
   const setor=_ctsMan.setor, dia=_ctsHist, d=_ctsDoc(setor,dia), v=((d||{}).itens||{})[x.key], tem=v && v.qtd!==null && v.qtd!==undefined;
   const t=prompt(x.nome+' · '+CTS[setor].nome+' · '+dia+'\n\n'+(tem?('Contado hoje: '+_ctsNum(v.qtd)+' '+x.un+'\n'):'Ainda não contado.\n')+'\nNova quantidade (em '+x.un+'):', tem?String(v.qtd).replace('.',','):'');
@@ -10292,6 +10324,550 @@ async function ctsCopiar(){
   catch(e){ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); alert('✓ Copiado.'); }catch(_){ alert('Não consegui copiar.'); } ta.remove(); }
 }
 window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
+
+
+/* ══ PLANTA 3D (admin) ══════════════════════════════════════════════
+   Um editor de layout em 3D para planejar uma área da fábrica: a
+   planta (paredes e cômodos) já vem desenhada, e sobre ela se colocam
+   máquinas e móveis, que podem ser arrastados, girados, redimensionados
+   e renomeados. Dá para criar e apagar paredes, e manter vários
+   CENÁRIOS (o layout de hoje e as propostas) para comparar.
+   Medidas em metros. A planta-base foi tirada do desenho enviado
+   (escala calculada pelas áreas escritas em cada cômodo: o prédio tem
+   cerca de 17,2 m × 12,2 m).
+   Desenho com a biblioteca three.js, carregada só ao abrir esta tela.
+   Tudo fica em configuracoes/planta3d. */
+const P3_H=2.8, P3_ESP=0.15;
+const P3_COMODOS=[
+  ['Circulação',0,0,3.0,2.7],['WC',0,2.7,1.65,1.3],['WC',0,4.0,1.65,1.25],['Escritório',0,5.25,1.65,2.6],['Circulação',1.65,2.7,1.35,5.3],
+  ['Freezers',3.0,0,5.53,4.14],['Câmara fria',3.0,4.14,5.53,3.86],['Dispensa',8.53,0,8.63,5.66],['Circulação',8.53,5.66,8.63,1.13],
+  ['Cozinha',0,8.0,8.53,4.2],['Circulação',8.53,6.79,2.92,5.41],['Escritório',11.45,6.79,2.82,5.41],['Escritório',14.27,8.0,2.89,4.2],['Circulação',14.6,6.79,2.56,1.21]];
+const P3_PAREDES_BASE=[
+  [0,0,17.16,0],[0,12.2,17.16,12.2],[0,0,0,12.2],[17.16,0,17.16,6.1],[17.16,6.79,17.16,12.2],
+  [3,0,3,3.2],[3,3.9,3,5.6],[3,6.5,3,8.0],
+  [1.65,2.7,1.65,3.0],[1.65,3.7,1.65,4.3],[1.65,5.0,1.65,5.6],[1.65,6.4,1.65,7.85],
+  [0,2.7,1.65,2.7],[0,4.0,1.65,4.0],[0,5.25,1.65,5.25],[0,7.85,1.65,7.85],
+  [3,4.14,8.53,4.14],[3,8.0,8.53,8.0],
+  [8.53,0,8.53,3.1],[8.53,4.0,8.53,5.9],[8.53,6.7,8.53,9.9],[8.53,10.7,8.53,12.2],
+  [8.53,5.66,9.48,5.66],[10.44,5.66,17.16,5.66],
+  [8.53,6.79,11.83,6.79],[12.6,6.79,14.6,6.79],
+  [11.45,6.79,11.45,12.2],[14.6,6.79,14.6,8.0],
+  [14.27,8.0,14.27,8.4],[14.27,9.4,14.27,10.9],[14.27,11.9,14.27,12.2],
+  [14.27,8.0,14.9,8.0],[15.6,8.0,17.16,8.0]];
+/* catálogo: [nome, largura, profundidade, altura, cor] */
+const P3_CATALOGO=[
+  ['Forno turbo',1.0,1.2,1.9,'#b45309'],['Forno de lastro',1.8,2.2,2.0,'#92400e'],['Masseira',0.8,1.2,1.3,'#64748b'],['Batedeira',0.7,0.9,1.4,'#64748b'],
+  ['Divisora',0.7,0.9,1.4,'#475569'],['Modeladora',0.9,0.7,1.2,'#475569'],['Cilindro',1.0,0.8,1.3,'#475569'],['Câmara de fermentação',1.0,1.2,2.0,'#0e7490'],
+  ['Fogão industrial',1.6,1.05,0.85,'#334155'],['Fritadeira',0.8,0.8,1.1,'#334155'],['Mesa inox',1.9,0.7,0.9,'#94a3b8'],['Bancada',2.5,0.7,0.9,'#94a3b8'],
+  ['Pia',1.2,0.6,0.9,'#7dd3fc'],['Freezer horizontal',1.5,0.8,0.9,'#e2e8f0'],['Freezer vertical',0.85,0.8,2.0,'#e2e8f0'],['Geladeira',1.3,0.8,2.1,'#cbd5e1'],
+  ['Estante',1.5,0.5,2.0,'#a16207'],['Carrinho de assadeiras',0.6,0.8,1.8,'#9ca3af'],['Palete',1.2,1.0,0.15,'#ca8a04'],['Embaladora',1.5,0.8,1.3,'#7c3aed'],
+  ['Balança',0.6,0.7,1.0,'#16a34a'],['Lixeira',0.5,0.5,0.8,'#15803d'],['Pessoa (referência)',0.5,0.3,1.7,'#f59e0b','pessoa'],['Caixa livre',1.0,1.0,1.0,'#2563eb']];
+const P3_CORES=['#2563eb','#0e7490','#16a34a','#ca8a04','#b45309','#dc2626','#7c3aed','#475569','#94a3b8','#e2e8f0'];
+let _p3={dados:null, cen:'', sel:'', sels:[], multi:false, selPorta:'', selRot:'', selParede:-1, vista:'3d', paredes:'baixas', ferr:'', pIni:null, ouvindo:false, pronto:false, three:null, sujo:false, salvando:null, status:''};
+/* os nomes dos espaços que vêm com a planta (centro de cada cômodo e a área calculada) */
+function _p3RotulosBase(){ return P3_COMODOS.map((r,i)=>({id:'r'+i, nome:r[0], x:Math.round((r[1]+r[3]/2)*100)/100, z:Math.round((r[2]+r[4]/2)*100)/100, area:Math.round(r[3]*r[4]*10)/10})); }
+function _p3Base(){
+  const objs=[]; let n=0;
+  for(let l=0;l<2;l++) for(let c=0;c<5;c++) objs.push({id:'o'+(++n), nome:'Freezer '+n, x:3.75+c*1.02, z:0.95+l*1.75, w:0.85, d:1.5, h:2.0, rot:0, cor:'#e2e8f0'});
+  objs.push({id:'o'+(++n), nome:'Fogão industrial 6 bocas', x:5.9, z:11.55, w:1.6, d:1.05, h:0.85, rot:0, cor:'#334155'});
+  return {cenarios:{original:{nome:'Original (planta enviada)', travado:true, objs, portas:[], rotulos:_p3RotulosBase(), paredes:P3_PAREDES_BASE.map(p=>p.slice())}}, ordem:['original']};
+}
+/* O cenário "original" é a planta como foi enviada. Ele não é gravado
+   no banco: é refeito daqui toda vez, então não tem como ser alterado.
+   Para mexer, cria-se uma cópia. */
+function _p3ComOriginal(d){
+  const base=_p3Base().cenarios.original, cen={original:base};
+  Object.keys((d&&d.cenarios)||{}).forEach(k=>{ if(k!=='original') cen[k]=d.cenarios[k]; });
+  const ordem=['original'].concat(((d&&d.ordem)||Object.keys((d&&d.cenarios)||{})).filter(k=>k!=='original' && cen[k]));
+  Object.keys(cen).forEach(k=>{ if(!ordem.includes(k)) ordem.push(k); });
+  return {cenarios:cen, ordem};
+}
+const _p3Travado=()=>!!((_p3Cen()||{}).travado);
+/* toda alteração passa por aqui: no original, não deixa e oferece a cópia */
+function _p3Pode(silencioso){
+  if(!_p3Travado()) return true;
+  _p3.status='🔒 O original não pode ser alterado. Crie uma cópia para modificar.'; _p3Status();
+  const b=document.getElementById('p3-trava'); if(b){ b.style.transition='none'; b.style.boxShadow='0 0 0 4px rgba(245,158,11,.55)'; setTimeout(()=>{ b.style.transition='box-shadow .6s'; b.style.boxShadow='none'; }, 60); }
+  if(!silencioso && confirm('Este é o ORIGINAL (a planta como você enviou) e não pode ser alterado.\n\nCriar uma cópia agora para modificar?')) p3CenNovo();
+  return false;
+}
+const _p3Cen=()=>(_p3.dados&&_p3.dados.cenarios[_p3.cen])||null;
+function _p3Escutar(){
+  if(_p3.ouvindo) return; _p3.ouvindo=true;
+  onSnapshot(doc(db,'configuracoes','planta3d'), snap=>{
+    try{
+      if(_p3.sujo) return;                                   // há mudança local ainda não gravada: não deixa o que vem do banco passar por cima
+      const d=snap.exists()?snap.data():null;
+      /* O banco devolve o que este mesmo aparelho acabou de gravar. Se a tela
+         trocasse os dados por essa cópia, um arrasto em andamento ficava
+         segurando o objeto antigo e o item "parava" no meio do caminho. */
+      if(d && d.rev && d.rev===_p3.rev && _p3.dados) return;
+      _p3.dados=_p3ComOriginal(d);
+      // o Firestore não guarda lista dentro de lista: as paredes vão como objetos e voltam aqui
+      Object.values(_p3.dados.cenarios).forEach(c=>{ c.objs=c.objs||[]; c.portas=c.portas||[]; if(!Array.isArray(c.rotulos)) c.rotulos=_p3RotulosBase(); c.paredes=(c.paredes||[]).map(p=>Array.isArray(p)?p:[p.a,p.b,p.c,p.d]); });
+      // abre no último cenário editável, se houver; senão, no original
+      if(!_p3.dados.cenarios[_p3.cen]) _p3.cen=_p3.dados.ordem[_p3.dados.ordem.length-1];
+      _p3.pronto=true; _p3.ultimo=_p3Foto(); _p3.hist=[]; _p3.refazer=[];
+      if(document.querySelector('.screen.active')?.id==='s-planta3d'){ _p3Painel(); _p3Montar(); }
+    }catch(e){ console.error('planta3d', e); }
+  }, e=>{ console.error('planta3d err', e); _p3.dados=_p3Base(); _p3.cen='original'; _p3.pronto=true; _p3.ultimo=_p3Foto(); _p3.hist=[]; _p3.refazer=[]; _p3.status='⚠ sem acesso ao banco: nada será salvo'; _p3Painel(); _p3Montar(); });
+}
+/* ── DESFAZER (Ctrl+Z) e REFAZER (Ctrl+Y) ──
+   A cada alteração, guarda como a planta estava ANTES. Vale para tudo:
+   mover, girar, excluir, portas, paredes, nomes e cenários. Guarda as
+   últimas 80 alterações, enquanto a tela estiver aberta. */
+const _p3Foto=()=>JSON.stringify({c:_p3.dados?Object.fromEntries(Object.entries(_p3.dados.cenarios).filter(([k])=>k!=='original')):{}, o:_p3.dados?_p3.dados.ordem:[], cen:_p3.cen});
+function _p3Mudou(tipo){
+  // várias setas seguidas (ou vários ajustes do mesmo campo) contam como um passo só no desfazer
+  const agoraT=Date.now(), junta=tipo && tipo===_p3.histTipo && (agoraT-(_p3.histQuando||0))<900;
+  if(!junta && _p3.ultimo){ _p3.hist=_p3.hist||[]; _p3.hist.push(_p3.ultimo); if(_p3.hist.length>80) _p3.hist.shift(); }
+  _p3.histTipo=tipo||''; _p3.histQuando=agoraT; _p3.refazer=[]; _p3.ultimo=_p3Foto();
+  _p3Gravar(); _p3Barra();
+}
+function _p3Restaurar(foto){
+  const f=JSON.parse(foto);
+  _p3.dados=_p3ComOriginal({cenarios:f.c, ordem:f.o});
+  _p3.cen=_p3.dados.cenarios[f.cen]?f.cen:_p3.dados.ordem[_p3.dados.ordem.length-1];
+  const c=_p3Cen(); _p3.sels=_p3.sels.filter(id=>c.objs.some(o=>o.id===id)); _p3.sel=_p3.sels[_p3.sels.length-1]||'';
+  if(!(c.portas||[]).some(x=>x.id===_p3.selPorta)) _p3.selPorta=''; if(!(c.rotulos||[]).some(x=>x.id===_p3.selRot)) _p3.selRot=''; if(!c.paredes[_p3.selParede]) _p3.selParede=-1; _p3.pIni=null;      // a parede selecionada continua selecionada ao desfazer
+  _p3.ultimo=foto; _p3.histTipo=''; _p3Gravar(); _p3Barra(); _p3Painel(); _p3Montar();
+}
+function p3Desfazer(){ if(!(_p3.hist||[]).length){ _p3.status='Nada para desfazer.'; _p3Status(); return; } _p3.refazer=_p3.refazer||[]; _p3.refazer.push(_p3.ultimo); _p3Restaurar(_p3.hist.pop()); _p3.status='↶ desfeito'; _p3Status(); }
+function p3Refazer(){ if(!(_p3.refazer||[]).length){ _p3.status='Nada para refazer.'; _p3Status(); return; } _p3.hist.push(_p3.ultimo); _p3Restaurar(_p3.refazer.pop()); _p3.status='↷ refeito'; _p3Status(); }
+Object.assign(window,{p3Desfazer,p3Refazer});
+function _p3Gravar(){
+  _p3.sujo=true; _p3.status='salvando…'; _p3Status();
+  clearTimeout(_p3.salvando);
+  _p3.salvando=setTimeout(async()=>{
+    try{
+      const cen={}; Object.keys(_p3.dados.cenarios).forEach(k=>{ if(k==='original') return; const c=_p3.dados.cenarios[k]; cen[k]={nome:c.nome, objs:c.objs, portas:c.portas||[], rotulos:c.rotulos||[], paredes:c.paredes.map(p=>({a:p[0],b:p[1],c:p[2],d:p[3]}))}; });
+      _p3.rev=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+      await setDoc(doc(db,'configuracoes','planta3d'),{cenarios:cen, ordem:_p3.dados.ordem.filter(k=>k!=='original'), atualizadoEm:agora(), por:_demAutor(), rev:_p3.rev});
+      _p3.sujo=false; _p3.status='✓ salvo às '+agora().slice(11,16);
+    }catch(e){ _p3.status='⚠ não salvou: '+((e&&(e.code||e.message))||e); }
+    _p3Status();
+  }, 900);
+}
+function _p3Status(){ const el=document.getElementById('p3-status'); if(el){ el.textContent=_p3.status||''; el.style.display=_p3.status?'block':'none'; } }
+function p3Abrir(){
+  if(window.adminMode!==true){ alert('Só o admin.'); return; }
+  _p3Escutar(); goTo('s-planta3d'); _p3Tela();
+}
+/* carrega a three.js só agora */
+function _p3Lib(){
+  return new Promise((ok,erro)=>{
+    if(window.THREE) return ok();
+    const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+    sc.onload=()=>window.THREE?ok():erro(new Error('biblioteca não carregou')); sc.onerror=()=>erro(new Error('sem internet para baixar a biblioteca 3D'));
+    document.head.appendChild(sc);
+  });
+}
+function _p3Tela(){
+  const el=document.getElementById('p3-content'); if(!el) return;
+  _skCss(); el.style.padding='0'; el.style.background='#f5f5f3';
+  el.innerHTML='<div class="pt sk" style="display:flex;position:absolute;inset:0;min-height:0;">'+
+    '<aside id="p3-painel" style="flex:0 0 300px;max-width:300px;background:#fff;border-right:1px solid var(--sk-bd);overflow-y:auto;padding:14px;"></aside>'+
+    '<div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative;">'+
+      '<div id="p3-barra" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;background:#fff;border-bottom:1px solid var(--sk-bd);"></div>'+
+      '<div id="p3-area" style="flex:1;min-height:0;position:relative;overflow:hidden;background:#e9eef3;touch-action:none;"><div class="pt-vazio" style="padding-top:80px;">Carregando o desenho 3D…</div></div>'+
+      '<div id="p3-status" style="position:absolute;right:12px;bottom:10px;background:rgba(255,255,255,.9);color:#525252;font-size:12px;font-weight:600;border-radius:10px;padding:7px 11px;pointer-events:none;"></div>'+
+      '<div id="p3-dica" style="position:absolute;left:12px;bottom:10px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;border-radius:10px;padding:7px 11px;pointer-events:none;max-width:70%;"></div>'+
+    '</div></div>';
+  _p3Painel(); _p3Barra(); _p3Status();
+  _p3Lib().then(()=>{ _p3Iniciar(); _p3Montar(); }).catch(e=>{ const a=document.getElementById('p3-area'); if(a) a.innerHTML='<div class="pt-vazio" style="padding:80px 20px;">Não consegui abrir o desenho 3D: '+e.message+'.<br>Confira a internet e toque em voltar e abrir de novo.</div>'; });
+}
+function _p3Barra(){
+  const b=document.getElementById('p3-barra'); if(!b) return;
+  const seg=(ops,atual,fn)=>'<div class="pt-seg">'+ops.map(([k,t])=>'<button class="'+(atual===k?'on':'')+'" onclick="'+fn+'(\''+k+'\')">'+t+'</button>').join('')+'</div>';
+  b.innerHTML=seg([['3d','🧊 3D'],['planta','📐 Planta (de cima)']],_p3.vista,'p3Vista')+
+    seg([['altas','Paredes altas'],['baixas','baixas'],['chao','só o traço']],_p3.paredes,'p3Paredes')+
+    '<button class="pt-btn'+(_p3.ferr==='parede'?' pri':'')+'" onclick="p3Ferr(\'parede\')">🧱 '+(_p3.ferr==='parede'?'Desenhando parede… (toque para sair)':'Nova parede')+'</button>'+
+    '<button class="pt-btn'+(_p3.ferr==='porta'?' pri':'')+'" onclick="p3Ferr(\'porta\')">🚪 '+(_p3.ferr==='porta'?'Toque na parede… (toque para sair)':'Nova porta')+'</button>'+
+    '<button class="pt-btn'+(_p3.ferr==='nome'?' pri':'')+'" onclick="p3Ferr(\'nome\')" title="Dá nome a um espaço: toque no chão onde o nome vai ficar">🏷 '+(_p3.ferr==='nome'?'Toque no espaço… (toque para sair)':'Nome de espaço')+'</button>'+
+    '<button class="pt-btn'+(_p3.ferr==='area'?' pri':'')+'" onclick="p3Ferr(\'area\')" title="Arraste um retângulo na planta para selecionar vários objetos">⬚ '+(_p3.ferr==='area'?'Arraste sobre os objetos…':'Selecionar vários')+'</button>'+
+    '<button class="pt-btn" onclick="p3Desfazer()" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"'+((_p3.hist||[]).length?'':' disabled')+'>↶ Desfazer</button>'+
+    '<button class="pt-btn" onclick="p3Refazer()" title="Refazer (Ctrl+Y)" aria-label="Refazer"'+((_p3.refazer||[]).length?'':' disabled')+'>↷</button>'+
+    '<button class="pt-btn" onclick="p3Centralizar()">🎯 Centralizar</button>'+
+    '<button class="pt-btn" onclick="p3Foto()">📷 Salvar imagem</button>'+
+    '';
+  const d=document.getElementById('p3-dica'); if(d) d.textContent=_p3.ferr==='parede'?(_p3.pIni?'Agora toque onde a parede termina.':'Toque onde a parede começa. (Fica reta: horizontal ou vertical.)')
+    :_p3.ferr==='porta'?'Toque na parede, no ponto onde a porta vai ficar. Depois informe a largura.'
+    :_p3.ferr==='nome'?'Toque no chão, dentro do espaço. Depois escreva o nome.'
+    :_p3.ferr==='area'?'Arraste um retângulo em volta dos objetos. Depois arraste um deles (ou use as setas) para mover todos juntos.'
+    :_p3Travado()?'🔒 Você está no original: dá para olhar, girar e medir, mas não alterar. Use “＋ Copiar” para criar uma versão editável.'
+    :_p3.sels.length?'Setas movem 5 cm · Shift + seta 50 cm · Alt + seta 1 cm · R gira · Delete exclui · Ctrl+Z desfaz · Ctrl ou Shift + clique seleciona vários · Esc solta'
+    :(_p3.vista==='3d'?'Arraste o fundo para girar · dois dedos ou botão direito para mover · role para aproximar · arraste um objeto para mudar de lugar':'Arraste o fundo para mover a planta · role para aproximar · arraste um objeto para mudar de lugar');
+}
+function _p3Painel(){
+  const el=document.getElementById('p3-painel'); if(!el) return;
+  if(!_p3.pronto){ el.innerHTML='<div class="pt-vazio">Carregando…</div>'; return; }
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const c=_p3Cen(), varios=_p3.sels.length>1, o=(c&&!varios)?c.objs.find(x=>x.id===_p3.sel):null, porta=c?(c.portas||[]).find(x=>x.id===_p3.selPorta):null, rotu=c?(c.rotulos||[]).find(x=>x.id===_p3.selRot):null, rot='font-size:11px;font-weight:800;color:var(--sk-mut);letter-spacing:.05em;margin:16px 0 7px;';
+  let h='<div style="font-size:11px;font-weight:800;color:var(--sk-mut);letter-spacing:.05em;margin-bottom:7px;">CENÁRIO</div>'+
+    '<select class="pt-ctl" onchange="p3Cenario(this.value)" style="width:100%;">'+_p3.dados.ordem.map(k=>'<option value="'+k+'"'+(k===_p3.cen?' selected':'')+'>'+(_p3.dados.cenarios[k].travado?'🔒 ':'')+esc(_p3.dados.cenarios[k].nome)+'</option>').join('')+'</select>'+
+    '<div style="display:flex;gap:6px;margin-top:7px;"><button class="pt-btn" style="flex:1;" onclick="p3CenNovo()" title="Cria uma cópia deste cenário para testar mudanças">＋ Copiar</button><button class="pt-btn" style="flex:1;" onclick="p3CenRenomear()"'+(c&&c.travado?' disabled':'')+'>Renomear</button><button class="pt-btn" onclick="p3CenApagar()" aria-label="Apagar cenário"'+(c&&c.travado?' disabled':'')+'>🗑</button></div>';
+  if(c && c.travado) h+='<div id="p3-trava" style="margin-top:10px;border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:11px 12px;font-size:12.5px;line-height:1.5;"><b>🔒 Este é o original</b><br>É a planta como você enviou. Não pode ser alterado nem apagado.'+
+    '<button class="pt-btn pri" style="width:100%;margin-top:9px;" onclick="p3CenNovo()">＋ Criar uma cópia para modificar</button></div>';
+  if(varios){
+    h+='<div style="'+rot+'">'+_p3.sels.length+' OBJETOS SELECIONADOS</div>'+
+      '<div style="font-size:12.5px;color:var(--sk-sub);line-height:1.5;">Arraste qualquer um deles para mover todos juntos, ou use as setas do teclado.</div>'+
+      '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn" style="flex:1;" onclick="p3GirarGrupo()">↻ Girar o grupo 90°</button><button class="pt-btn" style="flex:1;" onclick="p3Duplicar()">⧉ Duplicar</button></div>'+
+      '<div style="display:flex;gap:6px;margin-top:6px;"><button class="pt-btn" style="flex:1;" onclick="p3Soltar()">Soltar a seleção</button><button class="pt-btn" style="flex:1;color:var(--sk-pe);" onclick="p3Excluir()">🗑 Excluir todos</button></div>';
+  } else if(rotu){
+    h+='<div style="'+rot+'">NOME DE ESPAÇO</div>'+
+      '<input class="pt-ctl" type="text" id="p3-rot-nome" value="'+esc(rotu.nome)+'" onchange="p3RotProp(\'nome\',this.value)" aria-label="Nome do espaço" style="width:100%;font-weight:700;">'+
+      '<label style="display:block;font-size:11px;color:var(--sk-sub);margin-top:8px;">Área em m² (opcional — aparece embaixo do nome)<input class="pt-ctl" type="number" step="0.1" min="0" value="'+(rotu.area||'')+'" placeholder="sem área" onchange="p3RotProp(\'area\',this.value)" style="width:100%;margin-top:3px;"></label>'+
+      '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:6px;line-height:1.5;">Arraste o nome para mudar de lugar, ou use as setas do teclado.</div>'+
+      '<button class="pt-btn" style="width:100%;margin-top:10px;color:var(--sk-pe);" onclick="p3RotExcluir()">🗑 Tirar este nome</button>';
+  } else if(porta){
+    h+='<div style="'+rot+'">PORTA SELECIONADA</div>'+
+      '<div style="display:flex;gap:6px;"><label style="flex:1;font-size:11px;color:var(--sk-sub);">Largura (m)<input class="pt-ctl" type="number" step="0.05" min="0.4" value="'+porta.larg+'" onchange="p3PortaProp(\'larg\',this.value)" style="width:100%;margin-top:3px;"></label>'+
+        '<label style="flex:1;font-size:11px;color:var(--sk-sub);">Posição '+(porta.h?'X':'Y')+' (m)<input class="pt-ctl" type="number" step="0.05" value="'+(porta.h?porta.x:porta.z)+'" onchange="p3PortaProp(\'pos\',this.value)" style="width:100%;margin-top:3px;"></label></div>'+
+      '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:6px;">As setas do teclado deslizam a porta pela parede.</div>'+
+      '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn" style="flex:1;" onclick="p3PortaVirar()">⇄ Virar a abertura</button><button class="pt-btn" style="flex:1;color:var(--sk-pe);" onclick="p3PortaExcluir()">🗑 Tirar a porta</button></div>';
+  } else if(o){
+    const num=(rotulo,campo,passo)=>'<label style="flex:1;font-size:11px;color:var(--sk-sub);">'+rotulo+'<input class="pt-ctl" type="number" step="'+(passo||0.05)+'" min="0.05" value="'+o[campo]+'" onchange="p3Prop(\''+campo+'\',this.value)" style="width:100%;margin-top:3px;"></label>';
+    h+='<div style="'+rot+'">OBJETO SELECIONADO</div>'+
+      '<input class="pt-ctl" type="text" value="'+esc(o.nome)+'" onchange="p3Prop(\'nome\',this.value)" aria-label="Nome do objeto" style="width:100%;font-weight:700;">'+
+      '<div style="display:flex;gap:6px;margin-top:8px;">'+num('Largura (m)','w')+num('Profund. (m)','d')+num('Altura (m)','h')+'</div>'+
+      '<div style="display:flex;gap:6px;margin-top:8px;">'+num('Posição X','x')+num('Posição Y','z')+'<label style="flex:1;font-size:11px;color:var(--sk-sub);">Giro (°)<input class="pt-ctl" type="number" step="15" value="'+(o.rot||0)+'" onchange="p3Prop(\'rot\',this.value)" style="width:100%;margin-top:3px;"></label></div>'+
+      '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:10px;">'+P3_CORES.map(cor=>'<button onclick="p3Prop(\'cor\',\''+cor+'\')" aria-label="Cor '+cor+'" style="width:24px;height:24px;border-radius:7px;border:2px solid '+(o.cor===cor?'#141414':'#e5e5e5')+';background:'+cor+';cursor:pointer;"></button>').join('')+'</div>'+
+      '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn" style="flex:1;" onclick="p3Girar()">↻ Girar 90°</button><button class="pt-btn" style="flex:1;" onclick="p3Duplicar()">⧉ Duplicar</button></div>'+
+      '<button class="pt-btn" style="width:100%;margin-top:6px;color:var(--sk-pe);" onclick="p3Excluir()">🗑 Excluir objeto</button>';
+  } else if(_p3.selParede>=0 && c && c.paredes[_p3.selParede]){
+    const p=c.paredes[_p3.selParede], len=Math.hypot(p[2]-p[0],p[3]-p[1]), hz=Math.abs(p[1]-p[3])<0.02, vt=Math.abs(p[0]-p[2])<0.02;
+    const ponta=_p3.paredePonta===0?0:1, nomes=hz?['esquerda','direita']:(vt?['de cima','de baixo']:['inicial','final']);
+    // na tela, "esquerda/cima" é a ponta de menor coordenada
+    const menorE0=hz?(p[0]<=p[2]):(vt?(p[1]<=p[3]):true), idx=k=>(k===0?(menorE0?0:1):(menorE0?1:0));
+    h+='<div style="'+rot+'">PAREDE SELECIONADA</div>'+
+      '<label style="display:block;font-size:11px;color:var(--sk-sub);">Comprimento (m)<input class="pt-ctl" type="number" id="p3-par-len" step="0.05" min="0.1" value="'+(Math.round(len*100)/100)+'" onchange="p3ParedeLen(this.value)" style="width:100%;margin-top:3px;font-weight:700;"></label>'+
+      '<div style="font-size:11px;color:var(--sk-sub);margin:9px 0 4px;">Ao mudar o comprimento, a ponta que se mexe é a:</div>'+
+      '<div class="pt-seg" style="width:100%;display:flex;">'+[0,1].map(k=>'<button style="flex:1;" class="'+(ponta===idx(k)?'on':'')+'" onclick="p3ParedePonta('+idx(k)+')">'+nomes[k]+'</button>').join('')+'</div>'+
+      '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:9px;line-height:1.5;">Na planta, arraste as <b>bolinhas laranja</b> das pontas para esticar ou encolher. As setas do teclado movem a parede inteira.</div>'+
+      '<button class="pt-btn" style="width:100%;margin-top:10px;color:var(--sk-pe);" onclick="p3ExcluirParede()">🗑 Apagar esta parede</button>';
+  } else h+='<div style="'+rot+'">SELEÇÃO</div><div style="font-size:12.5px;color:var(--sk-sub);line-height:1.5;">Toque num objeto, numa parede, numa porta ou no nome de um espaço para editar. Para mudar de lugar, arraste.</div>';
+  h+='<div style="'+rot+'">INCLUIR NA PLANTA</div><input class="pt-ctl" type="search" placeholder="Buscar…" oninput="p3Busca(this.value)" style="width:100%;margin-bottom:8px;">'+
+    '<div id="p3-cat" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">'+_p3CatHtml('')+'</div>'+
+    '<div style="'+rot+'">NESTE CENÁRIO · '+(c?c.objs.length:0)+' objeto(s) · '+(c?(c.portas||[]).length:0)+' porta(s) nova(s)</div>'+
+    (c&&c.objs.length?c.objs.slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true})).map(x=>'<button onclick="p3Sel(\''+x.id+'\',true,event)" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(_p3.sels.includes(x.id)?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);">'+
+        '<i style="width:12px;height:12px;border-radius:4px;background:'+x.cor+';border:1px solid #d4d4d4;flex:0 0 12px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(x.nome)+'</span><span style="color:var(--sk-mut);font-size:11px;">'+x.w+'×'+x.d+'</span></button>').join(''):'<div style="font-size:12.5px;color:var(--sk-sub);">Nenhum objeto ainda.</div>')+
+    '<div style="font-size:11px;color:var(--sk-mut);line-height:1.5;margin-top:16px;">Medidas em metros. A planta tem cerca de 17,2 × 12,2 m, calculada pelas áreas do desenho — confira uma medida real antes de decidir por centímetros.</div>';
+  el.innerHTML=h;
+}
+function _p3CatHtml(q){
+  q=_normNome(q||'').trim();
+  return P3_CATALOGO.map((x,i)=>({x,i})).filter(o=>!q || _normNome(o.x[0]).includes(q)).map(o=>'<button onclick="p3Add('+o.i+')" style="border:1px solid var(--sk-bd);background:#fff;border-radius:10px;padding:8px 8px;cursor:pointer;font-family:inherit;text-align:left;font-size:12px;color:var(--sk-tx);line-height:1.3;">'+
+    '<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:'+o.x[4]+';border:1px solid #d4d4d4;margin-right:5px;"></i><b style="font-weight:650;">'+o.x[0]+'</b><span style="display:block;color:var(--sk-mut);font-size:10.5px;margin-top:2px;">'+o.x[1]+' × '+o.x[2]+' × '+o.x[3]+' m</span></button>').join('')||'<div style="grid-column:1/-1;font-size:12.5px;color:var(--sk-sub);">Nada com esse nome. Use “Caixa livre” e dê o nome e as medidas.</div>';
+}
+function p3Busca(v){ const el=document.getElementById('p3-cat'); if(el) el.innerHTML=_p3CatHtml(v); }
+/* ── ações ── */
+const _p3Arr=v=>Math.round(v*20)/20;                        // de 5 em 5 cm
+function p3Add(i){
+  const c=_p3Cen(), x=P3_CATALOGO[i]; if(!c||!x) return; if(!_p3Pode()) return;
+  const n=c.objs.filter(o=>String(o.nome).indexOf(x[0])===0).length;
+  const T=_p3.three, alvo=T?T.alvo:{x:8.6,z:6.1};
+  const o={id:'o'+Date.now().toString(36)+Math.floor(Math.random()*99), nome:(x[5]==='pessoa'?'Pessoa':x[0])+(n?(' '+(n+1)):''), x:_p3Arr(alvo.x), z:_p3Arr(alvo.z), w:x[1], d:x[2], h:x[3], rot:0, cor:x[4], ...(x[5]?{forma:x[5]}:{})};
+  c.objs.push(o); _p3Selecionar([o.id]); _p3Mudou(); _p3Painel(); _p3Montar();
+}
+/* a seleção: um ou vários objetos. _p3.sel é o último tocado (o que aparece no painel quando é um só) */
+function _p3Selecionar(ids){ _p3.sels=ids.slice(); _p3.sel=ids.length?ids[ids.length-1]:''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; }
+function _p3Alternar(id){ const i=_p3.sels.indexOf(id); const l=_p3.sels.slice(); if(i>=0) l.splice(i,1); else l.push(id); _p3Selecionar(l); }
+const _p3Sels=()=>{ const c=_p3Cen(); return c?c.objs.filter(o=>_p3.sels.includes(o.id)):[]; };
+function p3Soltar(){ _p3Selecionar([]); _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3Sel(id, focar, ev){ if(ev && (ev.ctrlKey||ev.shiftKey||ev.metaKey)) _p3Alternar(id); else _p3Selecionar([id]); _p3Barra(); _p3Painel(); _p3Montar(); const o=_p3Cen().objs.find(x=>x.id===id); if(focar && o && _p3.three && _p3.sels.length===1){ _p3.three.alvo.x=o.x; _p3.three.alvo.z=o.z; _p3Camera(); } }
+function p3GirarGrupo(){ const l=_p3Sels(); if(l.length<2) return; if(!_p3Pode()) return; const cx=l.reduce((t,o)=>t+o.x,0)/l.length, cz=l.reduce((t,o)=>t+o.z,0)/l.length;
+  l.forEach(o=>{ const dx=o.x-cx, dz=o.z-cz; o.x=_p3Arr(cx-dz); o.z=_p3Arr(cz+dx); o.rot=((o.rot||0)+90)%360; }); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3Prop(campo, v){
+  const o=(_p3Cen()||{objs:[]}).objs.find(x=>x.id===_p3.sel); if(!o) return; if(!_p3Pode()){ _p3Painel(); return; }
+  if(campo==='nome') o.nome=String(v).trim()||o.nome; else if(campo==='cor') o.cor=v;
+  else { const n=parseFloat(String(v).replace(',','.')); if(!isFinite(n)) return; o[campo]=(campo==='rot')?((n%360)+360)%360:(campo==='x'||campo==='z'?n:Math.max(0.05,n)); }
+  _p3Mudou(); _p3Painel(); _p3Montar();
+}
+function p3Girar(){ const o=(_p3Cen()||{objs:[]}).objs.find(x=>x.id===_p3.sel); if(!o) return; if(!_p3Pode()) return; o.rot=((o.rot||0)+90)%360; _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3Duplicar(){ const c=_p3Cen(), l=_p3Sels(); if(!c||!l.length) return; if(!_p3Pode()) return; const novos=l.map((o,i)=>({...o, id:'o'+Date.now().toString(36)+i, nome:o.nome.replace(/ \d+$/,'')+' '+(c.objs.length+i+1), x:_p3Arr(o.x+0.4), z:_p3Arr(o.z+0.4)}));
+  novos.forEach(n=>c.objs.push(n)); _p3Selecionar(novos.map(n=>n.id)); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3Excluir(){ const c=_p3Cen(), l=_p3Sels(); if(!c||!l.length) return; if(!_p3Pode()) return; if(!confirm(l.length>1?('Excluir os '+l.length+' objetos selecionados deste cenário?'):('Excluir “'+l[0].nome+'” deste cenário?'))) return;
+  c.objs=c.objs.filter(x=>!_p3.sels.includes(x.id)); _p3Selecionar([]); _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar(); }
+/* ── portas: um vão na parede, com a largura informada ── */
+function _p3PortaNova(pc){
+  const c=_p3Cen(); if(!c) return; if(!_p3Pode()) return;
+  // a parede mais perto do toque (só paredes retas)
+  let melhor=null;
+  c.paredes.forEach(p=>{ const h=Math.abs(p[1]-p[3])<0.02, v=Math.abs(p[0]-p[2])<0.02; if(!h && !v) return;
+    const a=h?Math.min(p[0],p[2]):Math.min(p[1],p[3]), b=h?Math.max(p[0],p[2]):Math.max(p[1],p[3]);
+    const ao=h?pc.x:pc.z, fora=ao<a?a-ao:(ao>b?ao-b:0), dist=Math.hypot(Math.abs((h?pc.z:pc.x)-(h?p[1]:p[0])), fora);
+    if(!melhor || dist<melhor.dist) melhor={dist, h, a, b, fixo:h?p[1]:p[0], ao:Math.max(a,Math.min(b,ao))}; });
+  if(!melhor || melhor.dist>0.6){ alert('Toque em cima de uma parede.'); return; }
+  const t=prompt('Largura da porta, em metros:\n\n(Ex.: 0,80 para uma porta comum · 1,20 para passar carrinho · 1,60 para porta dupla)','0,90'); if(t===null) return;
+  const larg=parseFloat(String(t).trim().replace(',','.')); if(!isFinite(larg) || larg<0.4){ alert('Largura inválida. Use pelo menos 0,40 m.'); return; }
+  const comp=melhor.b-melhor.a; if(larg>comp){ alert('Essa parede tem '+comp.toFixed(2).replace('.',',')+' m: a porta não cabe.'); return; }
+  const pos=_p3Arr(Math.max(melhor.a+larg/2, Math.min(melhor.b-larg/2, melhor.ao)));
+  const p={id:'p'+Date.now().toString(36), h:melhor.h, larg:_p3Arr(larg), x:melhor.h?pos:melhor.fixo, z:melhor.h?melhor.fixo:pos, lado:0};
+  c.portas.push(p); _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selRot=''; _p3.selPorta=p.id; _p3.ferr=''; _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar();
+}
+function p3PortaProp(campo, v){ const c=_p3Cen(), p=c&&c.portas.find(x=>x.id===_p3.selPorta); if(!p) return; if(!_p3Pode()) return; const n=parseFloat(String(v).replace(',','.')); if(!isFinite(n)) return;
+  if(campo==='larg') p.larg=Math.max(0.4,_p3Arr(n)); else if(p.h) p.x=_p3Arr(n); else p.z=_p3Arr(n); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3PortaVirar(){ const c=_p3Cen(), p=c&&c.portas.find(x=>x.id===_p3.selPorta); if(!p) return; if(!_p3Pode()) return; p.lado=((p.lado||0)+1)%4; _p3Mudou(); _p3Montar(); }
+function p3PortaExcluir(){ const c=_p3Cen(); if(!c||!_p3.selPorta) return; if(!_p3Pode()) return; if(!confirm('Tirar esta porta? A parede volta a ficar fechada nesse ponto.')) return; c.portas=c.portas.filter(x=>x.id!==_p3.selPorta); _p3.selPorta=''; _p3Mudou(); _p3Painel(); _p3Montar(); }
+/* ── nomes dos espaços: os que vêm com a planta e os que você criar ── */
+function _p3RotNovo(pc){
+  const c=_p3Cen(); if(!c) return; if(!_p3Pode()) return;
+  const nome=prompt('Nome deste espaço:\n\n(Ex.: Produção, Embalagem, Estoque seco, Sala de fermentação)',''); if(!nome || !nome.trim()) return;
+  const r={id:'r'+Date.now().toString(36), nome:nome.trim(), x:_p3Arr(pc.x), z:_p3Arr(pc.z), area:0};
+  c.rotulos.push(r); _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=r.id; _p3.ferr=''; _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar();
+}
+function p3RotProp(campo, v){ const c=_p3Cen(), r=c&&c.rotulos.find(x=>x.id===_p3.selRot); if(!r) return; if(!_p3Pode()){ _p3Painel(); return; }
+  if(campo==='nome'){ const t=String(v).trim(); if(!t) return; r.nome=t; } else { const n=parseFloat(String(v).replace(',','.')); r.area=(isFinite(n)&&n>0)?Math.round(n*10)/10:0; }
+  _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3RotExcluir(){ const c=_p3Cen(), r=c&&c.rotulos.find(x=>x.id===_p3.selRot); if(!r) return; if(!_p3Pode()) return; if(!confirm('Tirar o nome “'+r.nome+'” da planta?')) return; c.rotulos=c.rotulos.filter(x=>x.id!==_p3.selRot); _p3.selRot=''; _p3Mudou(); _p3Painel(); _p3Montar(); }
+Object.assign(window,{p3RotProp,p3RotExcluir});
+/* ── teclado: setas movem, R gira, Delete exclui, Esc solta ── */
+function _p3Tecla(ev){
+  if(document.querySelector('.screen.active')?.id!=='s-planta3d') return;
+  const a=document.activeElement; if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  if(document.getElementById('cts-pk') || !_p3Cen()) return;
+  const c=_p3Cen(), l=_p3Sels(), porta=c.portas.find(x=>x.id===_p3.selPorta), rotu=(c.rotulos||[]).find(x=>x.id===_p3.selRot), T=_p3.three;
+  if((ev.ctrlKey||ev.metaKey) && !ev.altKey && (ev.key==='z'||ev.key==='Z')){ ev.preventDefault(); if(ev.shiftKey) p3Refazer(); else p3Desfazer(); return; }
+  if((ev.ctrlKey||ev.metaKey) && (ev.key==='y'||ev.key==='Y')){ ev.preventDefault(); p3Refazer(); return; }
+  const seta={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[ev.key];
+  const parede=(_p3.selParede>=0)?c.paredes[_p3.selParede]:null;
+  if(seta && (l.length||porta||rotu||parede)){
+    ev.preventDefault(); if(!_p3Pode(true)) return;
+    const passo=ev.shiftKey?0.5:(ev.altKey?0.01:0.05);
+    // na tela, "para cima" é para longe de quem olha: acompanha o giro da câmera, sempre num dos quatro eixos
+    let dx=seta[0], dz=seta[1];
+    if(T && _p3.vista==='3d'){ const q=((Math.round(T.theta/(Math.PI/2))%4)+4)%4; for(let i=0;i<q;i++){ const t=dx; dx=dz; dz=-t; } }
+    const arr=v=>Math.round(v*100)/100;
+    if(parede && !l.length && !porta && !rotu){ parede[0]=arr(parede[0]+dx*passo); parede[2]=arr(parede[2]+dx*passo); parede[1]=arr(parede[1]+dz*passo); parede[3]=arr(parede[3]+dz*passo); }
+    else if(rotu){ rotu.x=arr(rotu.x+dx*passo); rotu.z=arr(rotu.z+dz*passo); }
+    else if(porta){ if(porta.h) porta.x=arr(porta.x+dx*passo); else porta.z=arr(porta.z+dz*passo); }
+    else l.forEach(o=>{ o.x=arr(o.x+dx*passo); o.z=arr(o.z+dz*passo); });
+    _p3Mudou('seta'); _p3Montar(); clearTimeout(_p3Tecla._t); _p3Tecla._t=setTimeout(_p3Painel, 250);
+    return;
+  }
+  if((ev.key==='Delete'||ev.key==='Backspace') && l.length){ ev.preventDefault(); p3Excluir(); }
+  else if((ev.key==='Delete'||ev.key==='Backspace') && porta){ ev.preventDefault(); p3PortaExcluir(); }
+  else if((ev.key==='Delete'||ev.key==='Backspace') && rotu){ ev.preventDefault(); p3RotExcluir(); }
+  else if((ev.key==='Delete'||ev.key==='Backspace') && parede){ ev.preventDefault(); p3ExcluirParede(); }
+  else if((ev.key==='r'||ev.key==='R') && l.length){ ev.preventDefault(); if(l.length>1) p3GirarGrupo(); else p3Girar(); }
+  else if((ev.key==='d'||ev.key==='D') && (ev.ctrlKey||ev.metaKey) && l.length){ ev.preventDefault(); p3Duplicar(); }
+  else if(ev.key==='Escape'){ if(_p3.ferr){ _p3.ferr=''; _p3.pIni=null; _p3Barra(); _p3Montar(); } else p3Soltar(); }
+}
+if(!window._p3TeclaLigada){ window._p3TeclaLigada=true; document.addEventListener('keydown', _p3Tecla); }
+function p3ExcluirParede(){ const c=_p3Cen(); if(!c||_p3.selParede<0) return; if(!_p3Pode()) return; if(!confirm('Apagar esta parede neste cenário?')) return; c.paredes.splice(_p3.selParede,1); _p3.selParede=-1; _p3Mudou(); _p3Painel(); _p3Montar(); }
+Object.assign(window,{p3Soltar,p3GirarGrupo,p3PortaProp,p3PortaVirar,p3PortaExcluir});
+/* ── tamanho da parede: pelo número (uma ponta fica parada e a outra anda) ou arrastando as pontas ── */
+function p3ParedePonta(k){ _p3.paredePonta=k?1:0; _p3Painel(); _p3Montar(); }
+function p3ParedeLen(v){
+  const c=_p3Cen(), p=c&&c.paredes[_p3.selParede]; if(!p) return; if(!_p3Pode()){ _p3Painel(); return; }
+  const n=parseFloat(String(v).replace(',','.')); if(!isFinite(n) || n<0.1){ alert('Comprimento inválido. Use pelo menos 0,10 m.'); _p3Painel(); return; }
+  const k=_p3.paredePonta===0?0:1, fx=k?p[0]:p[2], fz=k?p[1]:p[3], mx=k?p[2]:p[0], mz=k?p[3]:p[1];      // (fx,fz) fica; (mx,mz) anda
+  const len=Math.hypot(mx-fx,mz-fz)||1, ux=(mx-fx)/len, uz=(mz-fz)/len, nx=Math.round((fx+ux*n)*100)/100, nz=Math.round((fz+uz*n)*100)/100;
+  if(k){ p[2]=nx; p[3]=nz; } else { p[0]=nx; p[1]=nz; }
+  _p3Mudou(); _p3Painel(); _p3Montar();
+}
+Object.assign(window,{p3ParedePonta,p3ParedeLen});
+function p3Vista(v){ _p3.vista=v; const T=_p3.three; if(T){ if(v==='planta'){ T.phi=0.0001; T.theta=0; } else { T.phi=0.95; T.theta=0.6; } } _p3Barra(); _p3Camera(); }
+function p3Paredes(v){ _p3.paredes=v; _p3Barra(); _p3Montar(); }
+function p3Ferr(f){ if(f!=='area' && _p3.ferr!==f && !_p3Pode()) return; _p3.ferr=(_p3.ferr===f?'':f); _p3.pIni=null; if(_p3.ferr && _p3.vista!=='planta'){ p3Vista('planta'); } _p3Barra(); _p3Montar(); }
+function p3Centralizar(){ const T=_p3.three; if(!T) return; T.alvo.x=8.58; T.alvo.z=6.1; T.dist=_p3.vista==='planta'?22:24; _p3Camera(); }
+function p3Cenario(k){ if(!_p3.dados.cenarios[k]) return; _p3.cen=k; _p3.ferr=''; _p3.pIni=null; _p3.status=''; _p3Selecionar([]); _p3Status(); _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3CenNovo(){ const c=_p3Cen(); if(!c) return; const nome=prompt('Nome do novo cenário (cópia de “'+c.nome+'”):', c.travado?(_p3.dados.ordem.length<2?'Layout atual':('Proposta '+(_p3.dados.ordem.length-1))):('Proposta '+(_p3.dados.ordem.length-1))); if(!nome||!nome.trim()) return;
+  const k='c'+Date.now().toString(36); _p3.dados.cenarios[k]={nome:nome.trim(), objs:JSON.parse(JSON.stringify(c.objs)), portas:JSON.parse(JSON.stringify(c.portas||[])), rotulos:JSON.parse(JSON.stringify(c.rotulos||[])), paredes:c.paredes.map(p=>p.slice())}; _p3.dados.ordem.push(k); _p3.cen=k; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3CenRenomear(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser renomeado.'); return; } const nome=prompt('Nome do cenário:',c.nome); if(!nome||!nome.trim()) return; c.nome=nome.trim(); _p3Mudou(); _p3Painel(); }
+function p3CenApagar(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser apagado.'); return; }
+  if(!confirm('Apagar o cenário “'+c.nome+'”? Os objetos e as paredes dele se perdem.')) return; delete _p3.dados.cenarios[_p3.cen]; _p3.dados.ordem=_p3.dados.ordem.filter(k=>k!==_p3.cen); _p3.cen=_p3.dados.ordem[0]; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3Foto(){ const T=_p3.three; if(!T) return; _p3Desenhar(); const a=document.createElement('a'); a.href=T.renderer.domElement.toDataURL('image/png'); a.download='planta-'+((_p3Cen()||{}).nome||'layout').replace(/[^\w]+/g,'-').toLowerCase()+'.png'; document.body.appendChild(a); a.click(); a.remove(); }
+Object.assign(window,{p3Abrir,p3Busca,p3Add,p3Sel,p3Prop,p3Girar,p3Duplicar,p3Excluir,p3ExcluirParede,p3Vista,p3Paredes,p3Ferr,p3Centralizar,p3Cenario,p3CenNovo,p3CenRenomear,p3CenApagar,p3Foto});
+
+/* ── o desenho ── */
+function _p3Iniciar(){
+  const area=document.getElementById('p3-area'); if(!area || !window.THREE) return;
+  const THREE=window.THREE;
+  if(_p3.three && _p3.three.renderer){ try{ _p3.three.renderer.dispose(); }catch(e){} }
+  area.innerHTML='';
+  const renderer=new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1)); renderer.setClearColor(0xe9eef3);
+  area.appendChild(renderer.domElement); renderer.domElement.style.cssText='display:block;position:absolute;left:0;top:0;touch-action:none;';   // fora do fluxo: o desenho não empurra o tamanho da área
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(45,1,0.1,200);
+  scene.add(new THREE.AmbientLight(0xffffff,0.72)); const sol=new THREE.DirectionalLight(0xffffff,0.55); sol.position.set(10,22,6); scene.add(sol);
+  const grupo=new THREE.Group(); scene.add(grupo);
+  const T=_p3.three={THREE, renderer, scene, camera, grupo, alvo:{x:8.58,z:6.1}, theta:0.6, phi:0.95, dist:24, malhas:[], malhasParede:[], ray:new THREE.Raycaster(), chao:new THREE.Plane(new THREE.Vector3(0,1,0),0)};
+  if(_p3.vista==='planta'){ T.phi=0.0001; T.theta=0; T.dist=22; }
+  const ajustar=()=>{ const w=area.clientWidth||800, h=area.clientHeight||500; renderer.setSize(w,h,false); renderer.domElement.style.width=w+'px'; renderer.domElement.style.height=h+'px'; camera.aspect=w/h; camera.updateProjectionMatrix(); _p3Desenhar(); };
+  T.ajustar=ajustar; if(window.ResizeObserver){ T.ro=new ResizeObserver(ajustar); T.ro.observe(area); } else window.addEventListener('resize', ajustar);
+  // ponteiros: girar, mover a planta, aproximar, arrastar objeto, desenhar parede
+  const el=renderer.domElement, pts=new Map(); let modo='', ini=null, pinca=0;
+  const noChao=ev=>{ const r=el.getBoundingClientRect(); const v=new THREE.Vector2(((ev.clientX-r.left)/r.width)*2-1, -((ev.clientY-r.top)/r.height)*2+1); T.ray.setFromCamera(v,camera); const p=new THREE.Vector3(); return T.ray.ray.intersectPlane(T.chao,p)?{x:p.x,z:p.z,v}:null; };
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+  el.addEventListener('pointerdown',ev=>{
+    el.setPointerCapture(ev.pointerId); pts.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+    if(pts.size===2){ const a=[...pts.values()]; pinca=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); modo='pinca'; return; }
+    const c=_p3Cen(), pc=noChao(ev); ini={x:ev.clientX,y:ev.clientY,moveu:false,pc};
+    if(_p3.ferr==='parede'){ modo='parede'; return; }
+    if(_p3.ferr==='porta'){ modo='porta'; return; }
+    if(_p3.ferr==='nome'){ modo='nome'; return; }
+    if(_p3.ferr==='area'){ modo='area'; let q=document.getElementById('p3-laco'); if(!q){ q=document.createElement('div'); q.id='p3-laco'; q.style.cssText='position:absolute;border:2px dashed #f59e0b;background:rgba(245,158,11,.12);pointer-events:none;z-index:3;'; area.appendChild(q); } q.style.display='none'; return; }
+    // as pontas da parede selecionada (bolinhas laranja): arrastar estica ou encolhe
+    if(pc && c && _p3.selParede>=0 && (T.malhasPonta||[]).length){ T.ray.setFromCamera(pc.v,camera); const hp=T.ray.intersectObjects(T.malhasPonta,false)[0];
+      if(hp){ if(!_p3Pode(true)){ ini.travaAviso=true; } else { modo='ponta'; ini.k=hp.object.userData.k; ini.p=c.paredes[_p3.selParede]; _p3.paredePonta=ini.k; return; } } }
+    if(pc){ T.ray.setFromCamera(pc.v,camera); const hit=T.ray.intersectObjects(T.malhas,false)[0];
+      if(hit && c){ const o=c.objs.find(x=>x.id===hit.object.userData.id); if(o){
+        const somar=ev.ctrlKey||ev.shiftKey||ev.metaKey||_p3.multi;
+        if(somar){ _p3Alternar(o.id); _p3Barra(); _p3Painel(); _p3Montar(); if(!_p3.sels.includes(o.id)){ modo=''; ini=null; return; } }
+        else if(!_p3.sels.includes(o.id)){ _p3Selecionar([o.id]); _p3Barra(); _p3Painel(); _p3Montar(); }
+        if(_p3Travado()){ ini.travaAviso=true; }                    // no original: seleciona para ver as medidas, mas arrastar só gira ou move a planta
+        else { modo='obj'; ini.grupo=_p3Sels().map(x=>({o:x, dx:x.x-pc.x, dz:x.z-pc.z})); return; } } } }
+    // o nome de um espaço: seleciona e arrasta
+    if(pc && c){ T.ray.setFromCamera(pc.v,camera); const hr=T.ray.intersectObjects(T.malhasRot||[],false)[0];
+      if(hr){ const r=c.rotulos.find(x=>x.id===hr.object.userData.rot); if(r){
+        // o nome é grande: só arrasta se já estiver selecionado. Senão, um toque seleciona e arrastar continua movendo a planta
+        if(_p3.selRot===r.id && !_p3Travado()){ modo='rot'; ini.r=r; ini.dx=r.x-pc.x; ini.dz=r.z-pc.z; return; }
+        ini.rotAlvo=r.id; } } }
+    modo=(ev.button===2||ev.shiftKey||_p3.vista==='planta')?'mover':'girar'; ini.pc=pc; ini.theta=T.theta; ini.phi=T.phi; ini.ax=T.alvo.x; ini.az=T.alvo.z;
+  });
+  el.addEventListener('pointermove',ev=>{
+    if(!pts.has(ev.pointerId)) return; const ant=pts.get(ev.pointerId); pts.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+    if(modo==='pinca' && pts.size===2){ const a=[...pts.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); if(pinca>0){ T.dist=Math.max(3,Math.min(70,T.dist*pinca/d)); }
+      pinca=d; const k=T.dist*0.0016, dx=ev.clientX-ant.x, dy=ev.clientY-ant.y, c=Math.cos(T.theta), s=Math.sin(T.theta); T.alvo.x-=(dx*c+dy*s)*k*0.5; T.alvo.z-=(dy*c-dx*s)*k*0.5; _p3Camera(); return; }
+    if(!ini) return; if(Math.abs(ev.clientX-ini.x)+Math.abs(ev.clientY-ini.y)>4){ if(!ini.moveu && ini.travaAviso) _p3Pode(true); ini.moveu=true; }
+    if(modo==='obj'){ const pc=noChao(ev); if(!pc || !ini.moveu) return;
+      // o primeiro do grupo "encaixa" de 5 em 5 cm; os outros acompanham com o mesmo deslocamento, para o grupo não se desmanchar
+      const g0=ini.grupo[0], nx=_p3Arr(pc.x+g0.dx), nz=_p3Arr(pc.z+g0.dz), ddx=nx-g0.o.x, ddz=nz-g0.o.z;
+      ini.grupo.forEach(g=>{ g.o.x=Math.round((g.o.x+ddx)*100)/100; g.o.z=Math.round((g.o.z+ddz)*100)/100; const m=T.malhas.find(x=>x.userData.id===g.o.id); if(m && m.parent){ m.parent.position.x=g.o.x; m.parent.position.z=g.o.z; } });
+      ini.mexeu=true; _p3Desenhar(); }
+    else if(modo==='ponta'){ const pc=noChao(ev); if(!pc || !ini.moveu) return; const p=ini.p, k=ini.k, hz=Math.abs(p[1]-p[3])<0.02, vt=Math.abs(p[0]-p[2])<0.02;
+      // parede reta continua reta: a ponta só anda ao longo dela
+      let nx=_p3Arr(pc.x), nz=_p3Arr(pc.z); if(hz) nz=k?p[3]:p[1]; else if(vt) nx=k?p[2]:p[0];
+      const ox=k?p[0]:p[2], oz=k?p[1]:p[3]; if(Math.hypot(nx-ox,nz-oz)<0.1) return;                       // não deixa a parede sumir
+      if(k){ p[2]=nx; p[3]=nz; } else { p[0]=nx; p[1]=nz; } ini.mexeu=true; _p3Montar();
+      const cp=document.getElementById('p3-par-len'); if(cp) cp.value=Math.round(Math.hypot(p[2]-p[0],p[3]-p[1])*100)/100; }
+    else if(modo==='rot'){ const pc=noChao(ev); if(!pc || !ini.moveu) return; ini.r.x=_p3Arr(pc.x+ini.dx); ini.r.z=_p3Arr(pc.z+ini.dz);
+      const sp=(T.malhasRot||[]).find(x=>x.userData.rot===ini.r.id); if(sp){ sp.position.x=ini.r.x; sp.position.z=ini.r.z; } ini.mexeu=true; _p3Desenhar(); }
+    else if(modo==='area'){ const q=document.getElementById('p3-laco'), r=el.getBoundingClientRect(); if(q && ini.moveu){ q.style.display='block'; q.style.left=(Math.min(ini.x,ev.clientX)-r.left)+'px'; q.style.top=(Math.min(ini.y,ev.clientY)-r.top)+'px'; q.style.width=Math.abs(ev.clientX-ini.x)+'px'; q.style.height=Math.abs(ev.clientY-ini.y)+'px'; } }
+    else if(modo==='girar'){ T.theta=ini.theta-(ev.clientX-ini.x)*0.008; T.phi=Math.max(0.12,Math.min(1.5,ini.phi-(ev.clientY-ini.y)*0.006)); _p3Camera(); }
+    else if(modo==='mover'){ const k=T.dist*0.0016, dx=ev.clientX-ini.x, dy=ev.clientY-ini.y, c=Math.cos(T.theta), s=Math.sin(T.theta); T.alvo.x=ini.ax-(dx*c+dy*s)*k; T.alvo.z=ini.az-(dy*c-dx*s)*k; _p3Camera(); }
+  });
+  const fim=ev=>{
+    pts.delete(ev.pointerId); if(pts.size<2 && modo==='pinca'){ modo=''; return; }
+    const c=_p3Cen();
+    if(modo==='obj' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
+    else if(modo==='porta' && ini && !ini.moveu){ const pc=noChao(ev); if(pc) _p3PortaNova(pc); }
+    else if(modo==='nome' && ini && !ini.moveu){ const pc=noChao(ev); if(pc) _p3RotNovo(pc); }
+    else if(modo==='rot' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
+    else if(modo==='ponta' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
+    else if(modo==='ponta'){ _p3Painel(); _p3Montar(); }
+    else if(modo==='area' && ini){ const q=document.getElementById('p3-laco'); if(q) q.style.display='none';
+      const b=noChao(ev), a=ini.pc; if(a && b && ini.moveu && c){ const x1=Math.min(a.x,b.x), x2=Math.max(a.x,b.x), z1=Math.min(a.z,b.z), z2=Math.max(a.z,b.z);
+        const dentro=c.objs.filter(o=>o.x>=x1 && o.x<=x2 && o.z>=z1 && o.z<=z2).map(o=>o.id);
+        _p3Selecionar((ev.ctrlKey||ev.shiftKey)?[...new Set(_p3.sels.concat(dentro))]:dentro); if(dentro.length) _p3.ferr=''; _p3Barra(); _p3Painel(); _p3Montar(); } }
+    else if(modo==='parede' && ini && !ini.moveu){ const pc=noChao(ev); if(pc && c && _p3Pode()){ const p={x:_p3Arr(pc.x), z:_p3Arr(pc.z)};
+        if(!_p3.pIni){ _p3.pIni=p; } else { let a=_p3.pIni, b=p; if(Math.abs(b.x-a.x)>=Math.abs(b.z-a.z)) b.z=a.z; else b.x=a.x;      // sempre reta
+          if(Math.hypot(b.x-a.x,b.z-a.z)>=0.2){ c.paredes.push([a.x,a.z,b.x,b.z]); _p3Mudou(); } _p3.pIni=null; }
+        _p3Barra(); _p3Painel(); _p3Montar(); } }
+    else if((modo==='girar'||modo==='mover') && ini && !ini.moveu && ini.travaAviso){ /* só selecionou um objeto do original */ }
+    else if((modo==='girar'||modo==='mover') && ini && !ini.moveu && ini.rotAlvo){ _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=ini.rotAlvo; _p3Barra(); _p3Painel(); _p3Montar(); }
+    else if((modo==='girar'||modo==='mover') && ini && !ini.moveu){ // toque no vazio: seleciona parede, ou tira a seleção
+      const pc=noChao(ev); let achou=-1, pt=''; if(pc){ T.ray.setFromCamera(pc.v,camera); const hp=T.ray.intersectObjects(T.malhasPorta||[],false)[0]; if(hp) pt=hp.object.userData.porta;
+        else { const h=T.ray.intersectObjects(T.malhasParede,false)[0]; if(h) achou=h.object.userData.i; } }
+      if(_p3.sels.length || _p3.selRot || _p3.selParede!==achou || _p3.selPorta!==pt){ _p3.sels=[]; _p3.sel=''; _p3.selRot=''; _p3.selParede=achou; _p3.selPorta=pt; _p3Barra(); _p3Painel(); _p3Montar(); } }
+    modo=''; ini=null;
+  };
+  el.addEventListener('pointerup',fim); el.addEventListener('pointercancel',fim);
+  el.addEventListener('wheel',ev=>{ ev.preventDefault(); T.dist=Math.max(3,Math.min(70,T.dist*(ev.deltaY>0?1.1:0.9))); _p3Camera(); },{passive:false});
+  ajustar();
+}
+function _p3Camera(){ const T=_p3.three; if(!T) return; const c=T.camera, sp=Math.sin(T.phi), cp=Math.cos(T.phi);
+  // de cima, a lente fica "longa" (quase sem perspectiva), para a planta sair reta como num desenho
+  const planta=T.phi<0.01, fov=planta?10:45, dist=planta?T.dist*4.7:T.dist;
+  if(c.fov!==fov){ c.fov=fov; c.updateProjectionMatrix(); }
+  c.position.set(T.alvo.x+dist*sp*Math.sin(T.theta), dist*cp, T.alvo.z+dist*sp*Math.cos(T.theta)); c.up.set(0,T.phi<0.01?0:1,T.phi<0.01?-1:0); c.lookAt(T.alvo.x,0,T.alvo.z); _p3Desenhar(); }
+function _p3Desenhar(){ const T=_p3.three; if(T) T.renderer.render(T.scene,T.camera); }
+/* onde um ponto do chão (x, z em metros) aparece na tela — usado nos testes e para posicionar avisos */
+window.p3NaTela=(x,z)=>{ const T=_p3.three; if(!T) return null; const v=new T.THREE.Vector3(x,0,z).project(T.camera), r=T.renderer.domElement.getBoundingClientRect(); return {x:r.left+(v.x+1)/2*r.width, y:r.top+(1-v.y)/2*r.height}; };
+window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, travado:_p3Travado(), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
+function _p3Rotulo(txt, sub, escala, destaque){
+  const THREE=window.THREE, cv=document.createElement('canvas'); cv.width=512; cv.height=160; const g=cv.getContext('2d');
+  if(destaque){ g.fillStyle='rgba(245,158,11,.28)'; g.strokeStyle='#f59e0b'; g.lineWidth=6; const rr=(x,y,w,h,r)=>{ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }; rr(8,8,496,144,30); g.fill(); g.stroke(); }
+  let tam=54; g.font='700 '+tam+'px Inter,system-ui,Arial'; while(tam>26 && g.measureText(txt).width>480){ tam-=4; g.font='700 '+tam+'px Inter,system-ui,Arial'; }      // nome comprido encolhe para caber
+  g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=10; g.strokeStyle='rgba(255,255,255,.92)'; g.fillStyle='#141414';
+  g.lineJoin='round'; g.strokeText(txt,256,sub?58:80); g.fillText(txt,256,sub?58:80);
+  if(sub){ g.font='500 38px Inter,system-ui,Arial'; g.fillStyle='#525252'; g.strokeText(sub,256,116); g.fillText(sub,256,116); }
+  const tx=new THREE.CanvasTexture(cv), sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tx, transparent:true, depthTest:false})); sp.scale.set(3.2*escala,1.0*escala,1); sp.renderOrder=10; return sp;
+}
+function _p3Montar(){
+  const T=_p3.three, c=_p3Cen(); if(!T || !c) return; const THREE=T.THREE, G=T.grupo;
+  const solta=x=>{ if(x.children) x.children.slice().forEach(solta); if(x.geometry) x.geometry.dispose(); if(x.material){ if(x.material.map) x.material.map.dispose(); x.material.dispose(); } };
+  while(G.children.length){ solta(G.children.pop()); }
+  T.malhas=[]; T.malhasParede=[];
+  // chão geral e o de cada cômodo
+  const base=new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.MeshBasicMaterial({color:0xdde4ea})); base.rotation.x=-Math.PI/2; base.position.set(8.58,-0.02,6.1); G.add(base);
+  const grade=new THREE.GridHelper(40,40,0xc5cfd8,0xd3dbe2); grade.position.set(8.58,-0.01,6.1); G.add(grade);
+  const tons={'Cozinha':0xfff7e6,'Dispensa':0xf1f5f9,'Câmara fria':0xe0f2fe,'Freezers':0xecfeff,'Escritório':0xf5f3ff,'WC':0xf0fdf4,'Circulação':0xfafaf9};
+  P3_COMODOS.forEach(r=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(r[3],r[4]), new THREE.MeshLambertMaterial({color:tons[r[0]]||0xffffff})); m.rotation.x=-Math.PI/2; m.position.set(r[1]+r[3]/2,0,r[2]+r[4]/2); G.add(m); });
+  // os nomes dos espaços (do cenário): podem ser renomeados, movidos, apagados e criados
+  T.malhasRot=[];
+  (c.rotulos||[]).forEach(r=>{ const sel=r.id===_p3.selRot, esc=r.area>0?Math.min(1,Math.max(.5,Math.sqrt(r.area)/5)):0.75;
+    const l=_p3Rotulo(r.nome, r.area>0?(String(r.area).replace('.',',')+' m²'):'', esc, sel); l.position.set(r.x,0.06,r.z); l.userData.rot=r.id; G.add(l); T.malhasRot.push(l); });
+  // paredes, já com os vãos das portas descontados
+  const hp=_p3.paredes==='altas'?P3_H:(_p3.paredes==='baixas'?1.0:0.1), HPORTA=2.1;
+  T.malhasPorta=[];
+  const trecho=(x1,z1,x2,z2,i,y0,alt)=>{ const len=Math.hypot(x2-x1,z2-z1); if(len<0.02 || alt<=0.001) return; const sel=i===_p3.selParede;
+    const mm=new THREE.Mesh(new THREE.BoxGeometry(len+(y0?0:P3_ESP),alt,P3_ESP), new THREE.MeshLambertMaterial({color:sel?0xf59e0b:0x475569, transparent:_p3.paredes==='altas', opacity:_p3.paredes==='altas'?0.82:1}));
+    mm.position.set((x1+x2)/2,y0+alt/2,(z1+z2)/2); mm.rotation.y=-Math.atan2(z2-z1,x2-x1); mm.userData.i=i; G.add(mm); T.malhasParede.push(mm); };
+  c.paredes.forEach((p,i)=>{
+    const h=Math.abs(p[1]-p[3])<0.02, v=Math.abs(p[0]-p[2])<0.02;
+    if(!h && !v){ trecho(p[0],p[1],p[2],p[3],i,0,hp); return; }
+    const a=h?Math.min(p[0],p[2]):Math.min(p[1],p[3]), b=h?Math.max(p[0],p[2]):Math.max(p[1],p[3]), fixo=h?p[1]:p[0];
+    const vaos=(c.portas||[]).filter(d=>!!d.h===h && Math.abs((h?d.z:d.x)-fixo)<0.08).map(d=>{ const ce=h?d.x:d.z; return [Math.max(a,ce-d.larg/2), Math.min(b,ce+d.larg/2)]; }).filter(x=>x[1]-x[0]>0.05).sort((x,y)=>x[0]-y[0]);
+    let cur=a;
+    vaos.forEach(vv=>{ if(vv[0]>cur) h?trecho(cur,fixo,vv[0],fixo,i,0,hp):trecho(fixo,cur,fixo,vv[0],i,0,hp);
+      if(hp>HPORTA) h?trecho(vv[0],fixo,vv[1],fixo,i,HPORTA,hp-HPORTA):trecho(fixo,vv[0],fixo,vv[1],i,HPORTA,hp-HPORTA);      // a parede continua por cima da porta
+      cur=Math.max(cur,vv[1]); });
+    if(b>cur) h?trecho(cur,fixo,b,fixo,i,0,hp):trecho(fixo,cur,fixo,b,i,0,hp);
+  });
+  T.malhasPonta=[];
+  if(_p3.selParede>=0 && c.paredes[_p3.selParede]){ const p=c.paredes[_p3.selParede], ativa=_p3.paredePonta===0?0:1;
+    [[p[0],p[1],0],[p[2],p[3],1]].forEach(([x,z,k])=>{ const bo=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,Math.max(hp,0.1)+0.25,20), new THREE.MeshBasicMaterial({color:k===ativa?0xf59e0b:0xfcd9a0})); bo.position.set(x,(Math.max(hp,0.1)+0.25)/2,z); bo.userData.k=k; G.add(bo); T.malhasPonta.push(bo); });
+    const lr=_p3Rotulo(Math.hypot(p[2]-p[0],p[3]-p[1]).toFixed(2).replace('.',',')+' m','',0.55,true); lr.position.set((p[0]+p[2])/2,Math.max(hp,0.1)+0.6,(p[1]+p[3])/2); G.add(lr); }
+  // as portas: a folha aberta e a soleira no chão
+  (c.portas||[]).forEach(d=>{ const sel=d.id===_p3.selPorta, cor=sel?0xf59e0b:0xb45309, lado=d.lado||0;
+    const sol=new THREE.Mesh(new THREE.BoxGeometry(d.h?d.larg:P3_ESP+0.06,0.03,d.h?P3_ESP+0.06:d.larg), new THREE.MeshBasicMaterial({color:sel?0xf59e0b:0xfbbf24})); sol.position.set(d.x,0.015,d.z); sol.userData.porta=d.id; G.add(sol); T.malhasPorta.push(sol);
+    const altF=Math.min(HPORTA, Math.max(hp,0.12)), sinalDob=(lado%2===0)?-1:1, sinalAbre=(lado<2)?1:-1;      // em que ponta fica a dobradiça e para que lado abre
+    const fol=new THREE.Mesh(new THREE.BoxGeometry(d.h?0.05:d.larg, altF, d.h?d.larg:0.05), new THREE.MeshLambertMaterial({color:cor}));
+    if(d.h) fol.position.set(d.x+sinalDob*d.larg/2, altF/2, d.z+sinalAbre*d.larg/2); else fol.position.set(d.x+sinalAbre*d.larg/2, altF/2, d.z+sinalDob*d.larg/2);
+    fol.userData.porta=d.id; G.add(fol); T.malhasPorta.push(fol);
+    if(sel){ const l=_p3Rotulo('Porta '+String(d.larg).replace('.',',')+' m','',0.5); l.position.set(d.x,altF+0.4,d.z); G.add(l); } });
+  if(_p3.pIni){ const mm=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.14,0.3,16), new THREE.MeshBasicMaterial({color:0xf59e0b})); mm.position.set(_p3.pIni.x,0.15,_p3.pIni.z); G.add(mm); }
+  // objetos: cada um num grupo (caixa + arestas + nome), para andar inteiro ao arrastar
+  c.objs.forEach(o=>{ const sel=_p3.sels.includes(o.id);
+    const gr=new THREE.Group(); gr.position.set(o.x,0,o.z);
+    const pessoa=o.forma==='pessoa' || (!o.forma && /^pessoa/i.test(o.nome||'') && o.w<=0.8);
+    // a caixa serve para tocar e arrastar; na pessoa ela fica invisível e o boneco é desenhado por cima
+    const mm=new THREE.Mesh(new THREE.BoxGeometry(o.w,o.h,o.d), new THREE.MeshLambertMaterial({color:new THREE.Color(o.cor||'#2563eb'), emissive:sel?0x4a3200:0x000000, transparent:pessoa, opacity:pessoa?0:1, depthWrite:!pessoa}));
+    mm.position.set(0,o.h/2,0); mm.rotation.y=-(o.rot||0)*Math.PI/180; mm.userData.id=o.id; gr.add(mm); T.malhas.push(mm);
+    if(pessoa){
+      const H=o.h, k=H/1.7, roupa=new THREE.MeshLambertMaterial({color:new THREE.Color(o.cor||'#f59e0b'), emissive:sel?0x4a3200:0x000000}), calca=new THREE.MeshLambertMaterial({color:0x334155}), pele=new THREE.MeshLambertMaterial({color:0xe8b894});
+      const bn=new THREE.Group(); bn.rotation.y=-(o.rot||0)*Math.PI/180;
+      const pc2=(geo,mat,x,y,z,rz)=>{ const q=new THREE.Mesh(geo,mat); q.position.set(x*k,y*k,z*k); if(rz) q.rotation.z=rz; bn.add(q); return q; };
+      pc2(new THREE.CylinderGeometry(0.075*k,0.065*k,0.82*k,12), calca, -0.095,0.41,0);            // pernas
+      pc2(new THREE.CylinderGeometry(0.075*k,0.065*k,0.82*k,12), calca,  0.095,0.41,0);
+      pc2(new THREE.BoxGeometry(0.16*k,0.06*k,0.26*k), calca, -0.095,0.03,0.04);                    // pés (mostram para onde a pessoa olha)
+      pc2(new THREE.BoxGeometry(0.16*k,0.06*k,0.26*k), calca,  0.095,0.03,0.04);
+      pc2(new THREE.CylinderGeometry(0.19*k,0.16*k,0.62*k,16), roupa, 0,1.13,0);                    // tronco
+      pc2(new THREE.SphereGeometry(0.19*k,16,10,0,Math.PI*2,0,Math.PI/2), roupa, 0,1.44,0);         // ombros
+      pc2(new THREE.CylinderGeometry(0.05*k,0.045*k,0.60*k,10), roupa, -0.25,1.14,0, 0.14);          // braços
+      pc2(new THREE.CylinderGeometry(0.05*k,0.045*k,0.60*k,10), roupa,  0.25,1.14,0,-0.14);
+      pc2(new THREE.SphereGeometry(0.05*k,10,8), pele, -0.29,0.83,0); pc2(new THREE.SphereGeometry(0.05*k,10,8), pele, 0.29,0.83,0);   // mãos
+      pc2(new THREE.CylinderGeometry(0.05*k,0.055*k,0.08*k,10), pele, 0,1.50,0);                    // pescoço
+      pc2(new THREE.SphereGeometry(0.115*k,18,14), pele, 0,1.585,0);                                // cabeça
+      gr.add(bn);
+      if(sel){ const an=new THREE.Mesh(new THREE.RingGeometry(0.34,0.42,32), new THREE.MeshBasicMaterial({color:0xf59e0b, side:THREE.DoubleSide})); an.rotation.x=-Math.PI/2; an.position.y=0.02; gr.add(an); }
+    }
+    const ar=new THREE.LineSegments(new THREE.EdgesGeometry(mm.geometry), new THREE.LineBasicMaterial({color:sel?0xf59e0b:0x1f2937})); ar.position.copy(mm.position); ar.rotation.copy(mm.rotation); ar.visible=!pessoa; gr.add(ar);
+    const l=_p3Rotulo(o.nome, (sel&&_p3.sels.length===1)?(o.w+' × '+o.d+' m'):'', 0.5); l.position.set(0,o.h+0.35,0); gr.add(l);
+    G.add(gr); });
+  _p3Camera();
+}
 
 /* ══ OPERADOR DA EMBALAGEM (setor) ══════════════════════════════════
    Tela direta para quem está embalando: procura o produto, escolhe o
@@ -10593,7 +11169,7 @@ function _acxCatalogo(){
       const m=oc.match(/goTo(?:Admin)?\('(s-[\w-]+)'\)/);
       if(m && ACX_FORA.includes(m[1])) return;
       if(m && ACX_MENUS.test(m[1])){ if(!vistos.has(m[1])){ vistos.add(m[1]); ler(m[1], nome); } return; }   // é um menu: entra nele
-      if(/senha/i.test(nome) || /acxAbrirGestao|sairAdmin|prodEligoAbrir/.test(oc)) return;
+      if(/senha/i.test(nome) || /acxAbrirGestao|sairAdmin|prodEligoAbrir|p3Abrir|ctsAdmin/.test(oc)) return;
       const id='a:'+_acxSlug((grupo?grupo+'/':'')+nome);
       if(itens.some(x=>x.id===id)) return;
       itens.push({id, nome, grupo:grupo||'Painel do admin', ic:((b.querySelector('.mc-sector-icon, .hb-icon')||{}).textContent||'•').trim(),
