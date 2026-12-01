@@ -5782,7 +5782,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='01/12/2026 · 48';
+  var VERSAO='01/12/2026 · 49';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -10363,7 +10363,7 @@ const P3_CATALOGO=[
   ['Estante',1.5,0.5,2.0,'#a16207'],['Carrinho de assadeiras',0.6,0.8,1.8,'#9ca3af'],['Palete',1.2,1.0,0.15,'#ca8a04'],['Embaladora',1.5,0.8,1.3,'#7c3aed'],
   ['Balança',0.6,0.7,1.0,'#16a34a'],['Lixeira',0.5,0.5,0.8,'#15803d'],['Pessoa (referência)',0.5,0.3,1.7,'#f59e0b','pessoa'],['Caixa livre',1.0,1.0,1.0,'#2563eb']];
 const P3_CORES=['#2563eb','#0e7490','#16a34a','#ca8a04','#b45309','#dc2626','#7c3aed','#475569','#94a3b8','#e2e8f0'];
-let _p3={dados:null, cen:'', sel:'', sels:[], multi:false, selPorta:'', selRot:'', selFluxo:'', fluxoTmp:null, verFluxo:true, selParede:-1, vista:'3d', paredes:'baixas', ferr:'', pIni:null, ouvindo:false, pronto:false, three:null, sujo:false, salvando:null, status:''};
+let _p3={dados:null, cen:'', sel:'', sels:[], multi:false, selPorta:'', selRot:'', selFluxo:'', fluxoTmp:null, verFluxo:true, medida:null, conferir:true, passMin:1.2, escOrig:1, selParede:-1, vista:'3d', paredes:'baixas', ferr:'', pIni:null, ouvindo:false, pronto:false, three:null, sujo:false, salvando:null, status:''};
 /* os nomes dos espaços que vêm com a planta (centro de cada cômodo e a área calculada) */
 function _p3RotulosBase(){ return P3_COMODOS.map((r,i)=>({id:'r'+i, nome:r[0], x:Math.round((r[1]+r[3]/2)*100)/100, z:Math.round((r[2]+r[4]/2)*100)/100, area:Math.round(r[3]*r[4]*10)/10})); }
 function _p3Base(){
@@ -10375,8 +10375,21 @@ function _p3Base(){
 /* O cenário "original" é a planta como foi enviada. Ele não é gravado
    no banco: é refeito daqui toda vez, então não tem como ser alterado.
    Para mexer, cria-se uma cópia. */
+/* multiplica as medidas de um cenário (calibração). Posições, paredes, nomes e fluxos mudam;
+   o tamanho das máquinas e a largura das portas NÃO mudam — são medidas reais. */
+function _p3Escalar(c, k){
+  const r=v=>Math.round(v*k*100)/100;
+  c.paredes.forEach(p=>{ p[0]=r(p[0]); p[1]=r(p[1]); p[2]=r(p[2]); p[3]=r(p[3]); });
+  c.objs.forEach(o=>{ o.x=r(o.x); o.z=r(o.z); });
+  (c.portas||[]).forEach(d=>{ d.x=r(d.x); d.z=r(d.z); });
+  (c.rotulos||[]).forEach(t=>{ t.x=r(t.x); t.z=r(t.z); if(t.area>0) t.area=Math.round(t.area*k*k*10)/10; });
+  (c.fluxos||[]).forEach(f=>{ f.pts=f.pts.map(r); });
+  c.esc=Math.round((c.esc||1)*k*10000)/10000;
+}
 function _p3ComOriginal(d){
   const base=_p3Base().cenarios.original, cen={original:base};
+  _p3.escOrig=(d && d.escOrig>0)?d.escOrig:(_p3.escOrig||1);
+  if(Math.abs(_p3.escOrig-1)>0.0001) _p3Escalar(base, _p3.escOrig);
   Object.keys((d&&d.cenarios)||{}).forEach(k=>{ if(k!=='original') cen[k]=d.cenarios[k]; });
   const ordem=['original'].concat(((d&&d.ordem)||Object.keys((d&&d.cenarios)||{})).filter(k=>k!=='original' && cen[k]));
   Object.keys(cen).forEach(k=>{ if(!ordem.includes(k)) ordem.push(k); });
@@ -10402,9 +10415,10 @@ function _p3Escutar(){
          trocasse os dados por essa cópia, um arrasto em andamento ficava
          segurando o objeto antigo e o item "parava" no meio do caminho. */
       if(d && d.rev && d.rev===_p3.rev && _p3.dados) return;
+      if(d && d.passMin>0) _p3.passMin=d.passMin;
       _p3.dados=_p3ComOriginal(d);
       // o Firestore não guarda lista dentro de lista: as paredes vão como objetos e voltam aqui
-      Object.values(_p3.dados.cenarios).forEach(c=>{ c.objs=c.objs||[]; c.portas=c.portas||[]; c.fluxos=c.fluxos||[]; if(!Array.isArray(c.rotulos)) c.rotulos=_p3RotulosBase(); c.paredes=(c.paredes||[]).map(p=>Array.isArray(p)?p:(p.t?[p.a,p.b,p.c,p.d,p.t]:[p.a,p.b,p.c,p.d])); });
+      Object.values(_p3.dados.cenarios).forEach(c=>{ c.objs=c.objs||[]; c.portas=c.portas||[]; c.fluxos=c.fluxos||[]; c.esc=c.esc||1; if(!Array.isArray(c.rotulos)) c.rotulos=_p3RotulosBase(); c.paredes=(c.paredes||[]).map(p=>Array.isArray(p)?p:(p.t?[p.a,p.b,p.c,p.d,p.t]:[p.a,p.b,p.c,p.d])); });
       // abre no último cenário editável, se houver; senão, no original
       if(!_p3.dados.cenarios[_p3.cen]) _p3.cen=_p3.dados.ordem[_p3.dados.ordem.length-1];
       _p3.pronto=true; _p3.ultimo=_p3Foto(); _p3.hist=[]; _p3.refazer=[];
@@ -10416,7 +10430,7 @@ function _p3Escutar(){
    A cada alteração, guarda como a planta estava ANTES. Vale para tudo:
    mover, girar, excluir, portas, paredes, nomes e cenários. Guarda as
    últimas 80 alterações, enquanto a tela estiver aberta. */
-const _p3Foto=()=>JSON.stringify({c:_p3.dados?Object.fromEntries(Object.entries(_p3.dados.cenarios).filter(([k])=>k!=='original')):{}, o:_p3.dados?_p3.dados.ordem:[], cen:_p3.cen});
+const _p3Foto=()=>JSON.stringify({c:_p3.dados?Object.fromEntries(Object.entries(_p3.dados.cenarios).filter(([k])=>k!=='original')):{}, o:_p3.dados?_p3.dados.ordem:[], cen:_p3.cen, eo:_p3.escOrig||1});
 function _p3Mudou(tipo){
   // várias setas seguidas (ou vários ajustes do mesmo campo) contam como um passo só no desfazer
   const agoraT=Date.now(), junta=tipo && tipo===_p3.histTipo && (agoraT-(_p3.histQuando||0))<900;
@@ -10426,7 +10440,8 @@ function _p3Mudou(tipo){
 }
 function _p3Restaurar(foto){
   const f=JSON.parse(foto);
-  _p3.dados=_p3ComOriginal({cenarios:f.c, ordem:f.o});
+  _p3.escOrig=f.eo||1;
+  _p3.dados=_p3ComOriginal({cenarios:f.c, ordem:f.o, escOrig:_p3.escOrig});
   _p3.cen=_p3.dados.cenarios[f.cen]?f.cen:_p3.dados.ordem[_p3.dados.ordem.length-1];
   const c=_p3Cen(); _p3.sels=_p3.sels.filter(id=>c.objs.some(o=>o.id===id)); _p3.sel=_p3.sels[_p3.sels.length-1]||'';
   if(!(c.portas||[]).some(x=>x.id===_p3.selPorta)) _p3.selPorta=''; if(!(c.rotulos||[]).some(x=>x.id===_p3.selRot)) _p3.selRot=''; if(!(c.fluxos||[]).some(x=>x.id===_p3.selFluxo)) _p3.selFluxo=''; if(!c.paredes[_p3.selParede]) _p3.selParede=-1; _p3.pIni=null;      // a parede selecionada continua selecionada ao desfazer
@@ -10440,9 +10455,9 @@ function _p3Gravar(){
   clearTimeout(_p3.salvando);
   _p3.salvando=setTimeout(async()=>{
     try{
-      const cen={}; Object.keys(_p3.dados.cenarios).forEach(k=>{ if(k==='original') return; const c=_p3.dados.cenarios[k]; cen[k]={nome:c.nome, objs:c.objs, portas:c.portas||[], rotulos:c.rotulos||[], fluxos:c.fluxos||[], paredes:c.paredes.map(p=>({a:p[0],b:p[1],c:p[2],d:p[3],...(p[4]?{t:p[4]}:{})}))}; });
+      const cen={}; Object.keys(_p3.dados.cenarios).forEach(k=>{ if(k==='original') return; const c=_p3.dados.cenarios[k]; cen[k]={nome:c.nome, esc:c.esc||1, objs:c.objs, portas:c.portas||[], rotulos:c.rotulos||[], fluxos:c.fluxos||[], paredes:c.paredes.map(p=>({a:p[0],b:p[1],c:p[2],d:p[3],...(p[4]?{t:p[4]}:{})}))}; });
       _p3.rev=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-      await setDoc(doc(db,'configuracoes','planta3d'),{cenarios:cen, ordem:_p3.dados.ordem.filter(k=>k!=='original'), atualizadoEm:agora(), por:_demAutor(), rev:_p3.rev});
+      await setDoc(doc(db,'configuracoes','planta3d'),{cenarios:cen, ordem:_p3.dados.ordem.filter(k=>k!=='original'), atualizadoEm:agora(), por:_demAutor(), rev:_p3.rev, escOrig:_p3.escOrig||1, passMin:_p3.passMin||1.2});
       _p3.sujo=false; _p3.status='✓ salvo às '+agora().slice(11,16);
     }catch(e){ _p3.status='⚠ não salvou: '+((e&&(e.code||e.message))||e); }
     _p3Status();
@@ -10486,6 +10501,9 @@ function _p3Barra(){
     '<button class="pt-btn'+(_p3.ferr==='nome'?' pri':'')+'" onclick="p3Ferr(\'nome\')" title="Dá nome a um espaço: toque no chão onde o nome vai ficar">🏷 '+(_p3.ferr==='nome'?'Toque no espaço… (toque para sair)':'Nome de espaço')+'</button>'+
     '<button class="pt-btn'+(_p3.ferr==='fluxo'?' pri':'')+'" onclick="p3Ferr(\'fluxo\')" title="Desenha o caminho que as pessoas (ou o produto) fazem">➰ '+(_p3.ferr==='fluxo'?((_p3.fluxoTmp&&_p3.fluxoTmp.length>=4)?'Concluir o fluxo ✓':'Toque no caminho…'):'Fluxo')+'</button>'+
     (((_p3Cen()||{}).fluxos||[]).length?'<button class="pt-btn" onclick="p3VerFluxo()" title="Mostrar ou esconder os fluxos">'+(_p3.verFluxo?'👁 Fluxos':'🚫 Fluxos ocultos')+'</button>':'')+
+    '<button class="pt-btn'+(_p3.ferr==='medir'?' pri':'')+'" onclick="p3Ferr(\'medir\')" title="Mede a distância entre dois pontos">📏 '+(_p3.ferr==='medir'?'Toque em dois pontos…':'Medir')+'</button>'+
+    '<button class="pt-btn'+(_p3.ferr==='calibrar'?' pri':'')+'" onclick="p3Ferr(\'calibrar\')" title="Acerta a escala da planta por uma medida real">🎚 '+(_p3.ferr==='calibrar'?'Toque em dois pontos…':'Calibrar')+'</button>'+
+    '<button class="pt-btn" onclick="p3Conferir()" title="Liga ou desliga os avisos de choque e de passagem estreita">'+(_p3.conferir?'🔎 Conferência ligada':'🔎 Conferência desligada')+'</button>'+
     '<button class="pt-btn'+(_p3.ferr==='area'?' pri':'')+'" onclick="p3Ferr(\'area\')" title="Arraste um retângulo na planta para selecionar vários objetos">⬚ '+(_p3.ferr==='area'?'Arraste sobre os objetos…':'Selecionar vários')+'</button>'+
     '<button class="pt-btn" onclick="p3Desfazer()" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"'+((_p3.hist||[]).length?'':' disabled')+'>↶ Desfazer</button>'+
     '<button class="pt-btn" onclick="p3Refazer()" title="Refazer (Ctrl+Y)" aria-label="Refazer"'+((_p3.refazer||[]).length?'':' disabled')+'>↷</button>'+
@@ -10495,6 +10513,8 @@ function _p3Barra(){
   const d=document.getElementById('p3-dica'); if(d) d.textContent=_p3.ferr==='parede'?(_p3.pIni?'Agora toque onde a parede termina.':'Toque onde a parede começa. (Fica reta: horizontal ou vertical.)')
     :_p3.ferr==='porta'?'Toque na parede, no ponto onde a porta vai ficar. Depois informe a largura.'
     :_p3.ferr==='nome'?'Toque no chão, dentro do espaço. Depois escreva o nome.'
+    :_p3.ferr==='medir'?((_p3.medida&&_p3.medida.a&&!_p3.medida.b)?'Agora toque no segundo ponto.':'Toque no primeiro ponto, depois no segundo. A medida fica na tela até você medir de novo ou apertar Esc.')
+    :_p3.ferr==='calibrar'?((_p3.medida&&_p3.medida.a&&!_p3.medida.b)?'Agora toque no outro extremo dessa medida.':'Toque nas duas pontas de algo que você mediu de verdade (ex.: de uma parede à outra). Depois informe a medida real.')
     :_p3.ferr==='fluxo'?('Toque em cada ponto do caminho, na ordem em que a pessoa anda. '+((_p3.fluxoTmp&&_p3.fluxoTmp.length>=4)?'Para terminar: Enter, ou o botão “Concluir o fluxo”.':'Marque pelo menos dois pontos.')+' Esc cancela.')
     :_p3.ferr==='area'?'Arraste um retângulo em volta dos objetos. Depois arraste um deles (ou use as setas) para mover todos juntos.'
     :_p3Travado()?'🔒 Você está no original: dá para olhar, girar e medir, mas não alterar. Use “＋ Copiar” para criar uma versão editável.'
@@ -10559,6 +10579,18 @@ function _p3Painel(){
       '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:9px;line-height:1.5;">Na planta, arraste as <b>bolinhas laranja</b> das pontas para esticar ou encolher. As setas do teclado movem a parede inteira.</div>'+
       '<button class="pt-btn" style="width:100%;margin-top:10px;color:var(--sk-pe);" onclick="p3ExcluirParede()">🗑 Apagar esta '+(p[4]==='g'?'grade':'parede')+'</button>';
   } else h+='<div style="'+rot+'">SELEÇÃO</div><div style="font-size:12.5px;color:var(--sk-sub);line-height:1.5;">Toque num objeto, numa parede, numa porta ou no nome de um espaço para editar. Para mudar de lugar, arraste.</div>';
+  // conferência: choques e passagens estreitas deste cenário
+  if(c && _p3.conferir){
+    const A=_p3Analise(c), nC=A.choques.length, nE=A.estreitas.length, okTudo=!nC && !nE;
+    if(o && A.idsChoque.has(o.id)) h+='<div style="margin-top:10px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:10px;padding:9px 11px;font-size:12.5px;font-weight:600;line-height:1.5;">⚠ '+A.choques.filter(x=>x.a===o.id||x.b===o.id).map(x=>x.b===''?('Atravessa '+esc(x.nb)):('Está em cima de '+esc(x.a===o.id?x.nb:x.na))).join('. ')+'.</div>';
+    h+='<div style="'+rot+'">CONFERÊNCIA</div>'+
+      '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sk-sub);">Passagem mínima (m)<input class="pt-ctl" type="number" step="0.05" min="0.3" value="'+_p3.passMin+'" onchange="p3PassMin(this.value)" style="width:84px;margin-left:auto;"></label>'+
+      '<div style="margin-top:9px;border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.5;border:1px solid '+(okTudo?'#bbf7d0':'#fecaca')+';background:'+(okTudo?'#f0fdf4':'#fef2f2')+';color:'+(okTudo?'#166534':'#991b1b')+';">'+
+        (okTudo?'✓ Nenhum choque e nenhuma passagem abaixo de '+String(_p3.passMin).replace('.',',')+' m.'
+          :('<b>'+(nC?(nC+' choque'+(nC>1?'s':'')):'')+(nC&&nE?' · ':'')+(nE?(nE+' passage'+(nE>1?'ns':'m')+' estreita'+(nE>1?'s':'')):'')+'</b>'))+'</div>'+
+      A.choques.slice(0,12).map(x=>'<button onclick="p3Sel(\''+x.a+'\',true)" style="display:block;width:100%;text-align:left;border:none;background:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:12.5px;color:#b91c1c;border-bottom:1px solid var(--sk-linha);">⛔ <b>'+esc(x.na)+'</b> '+(x.b===''?'atravessa ':'em cima de ')+esc(x.nb)+'</button>').join('')+
+      A.estreitas.slice(0,16).map(x=>'<button onclick="p3Sel(\''+x.a+'\',true)" style="display:block;width:100%;text-align:left;border:none;background:none;padding:6px 2px;cursor:pointer;font-family:inherit;font-size:12.5px;color:#b45309;border-bottom:1px solid var(--sk-linha);">↔ <b>'+String(x.gap.toFixed(2)).replace('.',',')+' m</b> entre '+esc(x.na)+' e '+esc(x.nb)+'</button>').join('');
+  }
   h+='<div style="'+rot+'">INCLUIR NA PLANTA</div><input class="pt-ctl" type="search" placeholder="Buscar…" oninput="p3Busca(this.value)" style="width:100%;margin-bottom:8px;">'+
     '<div id="p3-cat" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">'+_p3CatHtml('')+'</div>'+
     ((c&&(c.fluxos||[]).length)?('<div style="'+rot+'">FLUXOS · '+c.fluxos.length+'</div>'+c.fluxos.map(f=>'<button onclick="p3FluxoSel(\''+f.id+'\')" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(f.id===_p3.selFluxo?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);"><i style="width:18px;height:4px;border-radius:2px;background:'+f.cor+';flex:0 0 18px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(f.nome)+'</span></button>').join('')):'')+
@@ -10635,6 +10667,89 @@ function p3RotProp(campo, v){ const c=_p3Cen(), r=c&&c.rotulos.find(x=>x.id===_p
   _p3Mudou(); _p3Painel(); _p3Montar(); }
 function p3RotExcluir(){ const c=_p3Cen(), r=c&&c.rotulos.find(x=>x.id===_p3.selRot); if(!r) return; if(!_p3Pode()) return; if(!confirm('Tirar o nome “'+r.nome+'” da planta?')) return; c.rotulos=c.rotulos.filter(x=>x.id!==_p3.selRot); _p3.selRot=''; _p3Mudou(); _p3Painel(); _p3Montar(); }
 Object.assign(window,{p3RotProp,p3RotExcluir});
+/* ── MEDIR, CALIBRAR e CONFERIR ──────────────────────────────────────
+   Medir: dois toques e a distância aparece (não é gravada).
+   Calibrar: dois toques num trecho que você mediu de verdade + a
+   medida real → a planta do cenário é multiplicada pela diferença.
+   Conferir: marca em vermelho o que está em cima de outra coisa (ou
+   atravessando parede) e, em laranja, as passagens mais estreitas que
+   a largura mínima. As contas usam o retângulo de cada objeto visto de
+   cima; paredes inclinadas ficam fora. */
+function p3Conferir(){ _p3.conferir=!_p3.conferir; _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3PassMin(v){ const n=parseFloat(String(v).replace(',','.')); if(!isFinite(n) || n<0.3){ _p3Painel(); return; } _p3.passMin=Math.round(n*100)/100; _p3Gravar(); _p3Painel(); _p3Montar(); }
+Object.assign(window,{p3Conferir,p3PassMin});
+function _p3Calibrar(a, b){
+  const c=_p3Cen(); if(!c) return;
+  const med=Math.hypot(b.x-a.x,b.z-a.z); if(med<0.3){ alert('Os dois pontos ficaram muito perto. Escolha um trecho maior — quanto maior, mais certa fica a escala.'); return; }
+  const t=prompt('No desenho, esse trecho mede '+med.toFixed(2).replace('.',',')+' m.\n\nQuanto ele mede DE VERDADE, em metros?',''); if(t===null) return;
+  const real=parseFloat(String(t).trim().replace(',','.')); if(!isFinite(real) || real<=0){ alert('Medida inválida.'); return; }
+  const k=real/med;
+  if(Math.abs(k-1)<0.002){ alert('A planta já está na escala certa para essa medida (diferença menor que 0,2%).'); return; }
+  if(k<0.5 || k>2){ if(!confirm('Essa medida muda a planta em '+Math.round(Math.abs(k-1)*100)+'%. É muita diferença — confira se tocou nos pontos certos.\n\nAplicar mesmo assim?')) return; }
+  const pct=((k-1)*100).toFixed(1).replace('.',',');
+  if(!confirm('Calibrar o cenário “'+c.nome+'”?\n\nA planta fica '+(k>1?'':'−')+String(Math.abs((k-1)*100).toFixed(1)).replace('.',',')+'% '+(k>1?'maior':'menor')+'.\n\n• Paredes, posições, nomes e fluxos acompanham.\n• O tamanho das máquinas e a largura das portas NÃO mudam (são medidas reais).\n\nDá para desfazer com Ctrl+Z.')) return;
+  _p3Escalar(c, k);
+  const tambem=confirm('Aplicar a mesma correção ao ORIGINAL?\n\nAssim as próximas cópias já nascem na escala certa. Os outros cenários que você já criou não mudam.');
+  if(tambem) { _p3.escOrig=Math.round((_p3.escOrig||1)*k*10000)/10000; const base=_p3Base().cenarios.original; _p3Escalar(base,_p3.escOrig); _p3.dados.cenarios.original=base; }
+  _p3.medida=null; _p3.ferr=''; _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar(); p3Centralizar();
+}
+/* o retângulo (visto de cima) de um objeto, já com o giro */
+function _p3Caixa(o){ const r=(o.rot||0)*Math.PI/180, cs=Math.abs(Math.cos(r)), sn=Math.abs(Math.sin(r)), hw=(cs*o.w+sn*o.d)/2, hd=(sn*o.w+cs*o.d)/2; return {x1:o.x-hw, x2:o.x+hw, z1:o.z-hd, z2:o.z+hd}; }
+/* os trechos de parede que existem de verdade (descontados os vãos das portas) */
+function _p3Trechos(c){
+  const out=[];
+  c.paredes.forEach((p,i)=>{ const h=Math.abs(p[1]-p[3])<0.02, v=Math.abs(p[0]-p[2])<0.02; if(!h && !v) return;
+    const a=h?Math.min(p[0],p[2]):Math.min(p[1],p[3]), b=h?Math.max(p[0],p[2]):Math.max(p[1],p[3]), fixo=h?p[1]:p[0];
+    const vaos=(c.portas||[]).filter(d=>!!d.h===h && Math.abs((h?d.z:d.x)-fixo)<0.08).map(d=>{ const ce=h?d.x:d.z; return [Math.max(a,ce-d.larg/2), Math.min(b,ce+d.larg/2)]; }).filter(x=>x[1]-x[0]>0.05).sort((x,y)=>x[0]-y[0]);
+    let cur=a; const poe=(u,w)=>{ if(w-u<0.03) return; out.push(h?{x1:u,x2:w,z1:fixo-P3_ESP/2,z2:fixo+P3_ESP/2,nome:p[4]==='g'?'a grade':'a parede',parede:i}:{x1:fixo-P3_ESP/2,x2:fixo+P3_ESP/2,z1:u,z2:w,nome:p[4]==='g'?'a grade':'a parede',parede:i}); };
+    vaos.forEach(vv=>{ poe(cur,vv[0]); cur=Math.max(cur,vv[1]); }); poe(cur,b); });
+  return out;
+}
+function _p3Analise(c){
+  const objs=c.objs.filter(o=>!(o.forma==='pessoa' || (!o.forma && /^pessoa/i.test(o.nome||'') && o.w<=0.8))).map(o=>({..._p3Caixa(o), id:o.id, nome:o.nome}));
+  const paredes=_p3Trechos(c), TOL=0.015, min=_p3.passMin||1.2;
+  const choques=[], ids=new Set(), estreitas=[], visto=new Set();
+  const cruza=(A,B)=>Math.min(A.x2,B.x2)-Math.max(A.x1,B.x1)>TOL && Math.min(A.z2,B.z2)-Math.max(A.z1,B.z1)>TOL;
+  objs.forEach((A,i)=>{
+    objs.forEach((B,j)=>{ if(j<=i) return; if(cruza(A,B)){ choques.push({a:A.id,b:B.id,na:A.nome,nb:B.nome}); ids.add(A.id); ids.add(B.id); } });
+    paredes.forEach(W=>{ if(cruza(A,W)){ choques.push({a:A.id,b:'',na:A.nome,nb:W.nome}); ids.add(A.id); } });
+  });
+  // passagens: o vizinho mais próximo de cada lado de cada objeto
+  objs.forEach(A=>{
+    [['x',1],['x',-1],['z',1],['z',-1]].forEach(([eixo,sinal])=>{
+      let melhor=null;
+      objs.concat(paredes).forEach(B=>{ if(B===A || (B.id && B.id===A.id)) return;
+        const sob=eixo==='x'?(Math.min(A.z2,B.z2)-Math.max(A.z1,B.z1)):(Math.min(A.x2,B.x2)-Math.max(A.x1,B.x1)); if(sob<0.15) return;      // precisam estar de frente um para o outro
+        const gap=eixo==='x'?(sinal>0?B.x1-A.x2:A.x1-B.x2):(sinal>0?B.z1-A.z2:A.z1-B.z2); if(gap<-TOL) return;
+        if(!melhor || gap<melhor.gap) melhor={gap, B}; });
+      // vão com menos de 30 cm é só o espaço entre dois equipamentos enfileirados, não uma passagem; largo o bastante também não entra
+      if(!melhor || melhor.gap<0.30 || melhor.gap>=min-0.005) return;
+      const B=melhor.B, chave=[A.id, B.id||('w'+B.parede), eixo].sort().join('|'); if(visto.has(chave)) return; visto.add(chave);
+      const r=eixo==='x'?{x1:sinal>0?A.x2:B.x2, x2:sinal>0?B.x1:A.x1, z1:Math.max(A.z1,B.z1), z2:Math.min(A.z2,B.z2)}:{x1:Math.max(A.x1,B.x1), x2:Math.min(A.x2,B.x2), z1:sinal>0?A.z2:B.z2, z2:sinal>0?B.z1:A.z1};
+      estreitas.push({...r, gap:melhor.gap, eixo, a:A.id, na:A.nome, nb:B.nome, kb:B.id||('w'+B.parede), n:1}); });
+  });
+  // uma fileira de equipamentos em frente à mesma parede (ou ao mesmo vizinho) é UM corredor estreito, não vários
+  for(let mudou=true; mudou; ){ mudou=false;
+    for(let i=0;i<estreitas.length && !mudou;i++) for(let j=i+1;j<estreitas.length;j++){ const a=estreitas[i], b=estreitas[j];
+      if(a.eixo!==b.eixo || a.kb!==b.kb || Math.abs(a.gap-b.gap)>0.04) continue;
+      const perto=a.eixo==='x'?(Math.max(a.z1,b.z1)-Math.min(a.z2,b.z2)<0.45 && Math.abs(a.x1-b.x1)<0.06):(Math.max(a.x1,b.x1)-Math.min(a.x2,b.x2)<0.45 && Math.abs(a.z1-b.z1)<0.06);
+      if(!perto) continue;
+      a.x1=Math.min(a.x1,b.x1); a.x2=Math.max(a.x2,b.x2); a.z1=Math.min(a.z1,b.z1); a.z2=Math.max(a.z2,b.z2); a.gap=Math.min(a.gap,b.gap); a.n+=b.n; estreitas.splice(j,1); mudou=true; break; } }
+  estreitas.forEach(e=>{ if(e.n>1) e.na=e.na+' (e mais '+(e.n-1)+')'; });
+  estreitas.sort((x,y)=>x.gap-y.gap);
+  return {choques, idsChoque:ids, estreitas};
+}
+/* as folgas do objeto selecionado: a distância até o que está mais perto, dos quatro lados */
+function _p3Folgas(c, o){
+  const A=_p3Caixa(o), outros=c.objs.filter(x=>x.id!==o.id).map(x=>({..._p3Caixa(x)})).concat(_p3Trechos(c)), out=[];
+  [['x',1],['x',-1],['z',1],['z',-1]].forEach(([eixo,sinal])=>{ let melhor=null;
+    outros.forEach(B=>{ const sob=eixo==='x'?(Math.min(A.z2,B.z2)-Math.max(A.z1,B.z1)):(Math.min(A.x2,B.x2)-Math.max(A.x1,B.x1)); if(sob<0.05) return;
+      const gap=eixo==='x'?(sinal>0?B.x1-A.x2:A.x1-B.x2):(sinal>0?B.z1-A.z2:A.z1-B.z2); if(gap<-0.01) return; if(!melhor || gap<melhor.gap) melhor={gap:Math.max(0,gap), B}; });
+    if(!melhor || melhor.gap<0.02 || melhor.gap>12) return; const B=melhor.B;
+    if(eixo==='x'){ const z=(Math.max(A.z1,B.z1)+Math.min(A.z2,B.z2))/2; out.push({x1:sinal>0?A.x2:B.x2, z1:z, x2:sinal>0?B.x1:A.x1, z2:z, gap:melhor.gap}); }
+    else { const x=(Math.max(A.x1,B.x1)+Math.min(A.x2,B.x2))/2; out.push({x1:x, z1:sinal>0?A.z2:B.z2, x2:x, z2:sinal>0?B.z1:A.z1, gap:melhor.gap}); } });
+  return out;
+}
 /* ── FLUXO: o caminho que as pessoas (ou o produto) fazem ──
    Um traço fino e transparente no chão, com setinhas no sentido do
    percurso e pontos que andam devagar por ele. É só um desenho: não
@@ -10700,7 +10815,7 @@ function _p3Tecla(ev){
   else if((ev.key==='Delete'||ev.key==='Backspace') && flx){ ev.preventDefault(); p3FluxoExcluir(); }
   else if((ev.key==='r'||ev.key==='R') && l.length){ ev.preventDefault(); if(l.length>1) p3GirarGrupo(); else p3Girar(); }
   else if((ev.key==='d'||ev.key==='D') && (ev.ctrlKey||ev.metaKey) && l.length){ ev.preventDefault(); p3Duplicar(); }
-  else if(ev.key==='Escape'){ if(_p3.ferr){ _p3.ferr=''; _p3.pIni=null; _p3.fluxoTmp=null; _p3Barra(); _p3Montar(); } else p3Soltar(); }
+  else if(ev.key==='Escape'){ if(_p3.ferr || _p3.medida){ _p3.ferr=''; _p3.pIni=null; _p3.fluxoTmp=null; _p3.medida=null; _p3Barra(); _p3Montar(); } else p3Soltar(); }
 }
 if(!window._p3TeclaLigada){ window._p3TeclaLigada=true; document.addEventListener('keydown', _p3Tecla); }
 function p3ExcluirParede(){ const c=_p3Cen(); if(!c||_p3.selParede<0) return; if(!_p3Pode()) return; if(!confirm('Apagar esta parede neste cenário?')) return; c.paredes.splice(_p3.selParede,1); _p3.selParede=-1; _p3Mudou(); _p3Painel(); _p3Montar(); }
@@ -10728,13 +10843,14 @@ function p3ParedeLen(v){
 Object.assign(window,{p3ParedePonta,p3ParedeLen});
 function p3Vista(v){ _p3.vista=v; const T=_p3.three; if(T){ if(v==='planta'){ T.phi=0.0001; T.theta=0; } else { T.phi=0.95; T.theta=0.6; } } _p3Barra(); _p3Camera(); }
 function p3Paredes(v){ _p3.paredes=v; _p3Barra(); _p3Montar(); }
-function p3Ferr(f){ if(f!=='area' && _p3.ferr!==f && !_p3Pode()) return;
+function p3Ferr(f){ if(f!=='area' && f!=='medir' && _p3.ferr!==f && !_p3Pode()) return;
+  if(f==='medir' || f==='calibrar') _p3.medida=null;
   if(f==='fluxo' && _p3.ferr==='fluxo' && _p3.fluxoTmp && _p3.fluxoTmp.length>=4){ _p3FluxoConcluir(); return; }          // o mesmo botão conclui
   _p3.ferr=(_p3.ferr===f?'':f); _p3.pIni=null; _p3.fluxoTmp=(_p3.ferr==='fluxo')?[]:null; if(_p3.ferr && _p3.vista!=='planta'){ p3Vista('planta'); } _p3Barra(); _p3Montar(); }
 function p3Centralizar(){ const T=_p3.three; if(!T) return; T.alvo.x=8.58; T.alvo.z=6.1; T.dist=_p3.vista==='planta'?22:24; _p3Camera(); }
 function p3Cenario(k){ if(!_p3.dados.cenarios[k]) return; _p3.cen=k; _p3.ferr=''; _p3.pIni=null; _p3.status=''; _p3Selecionar([]); _p3Status(); _p3Barra(); _p3Painel(); _p3Montar(); }
 function p3CenNovo(){ const c=_p3Cen(); if(!c) return; const nome=prompt('Nome do novo cenário (cópia de “'+c.nome+'”):', c.travado?(_p3.dados.ordem.length<2?'Layout atual':('Proposta '+(_p3.dados.ordem.length-1))):('Proposta '+(_p3.dados.ordem.length-1))); if(!nome||!nome.trim()) return;
-  const k='c'+Date.now().toString(36); _p3.dados.cenarios[k]={nome:nome.trim(), objs:JSON.parse(JSON.stringify(c.objs)), portas:JSON.parse(JSON.stringify(c.portas||[])), rotulos:JSON.parse(JSON.stringify(c.rotulos||[])), fluxos:JSON.parse(JSON.stringify(c.fluxos||[])), paredes:c.paredes.map(p=>p.slice())}; _p3.dados.ordem.push(k); _p3.cen=k; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
+  const k='c'+Date.now().toString(36); _p3.dados.cenarios[k]={nome:nome.trim(), esc:c.esc||1, objs:JSON.parse(JSON.stringify(c.objs)), portas:JSON.parse(JSON.stringify(c.portas||[])), rotulos:JSON.parse(JSON.stringify(c.rotulos||[])), fluxos:JSON.parse(JSON.stringify(c.fluxos||[])), paredes:c.paredes.map(p=>p.slice())}; _p3.dados.ordem.push(k); _p3.cen=k; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
 function p3CenRenomear(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser renomeado.'); return; } const nome=prompt('Nome do cenário:',c.nome); if(!nome||!nome.trim()) return; c.nome=nome.trim(); _p3Mudou(); _p3Painel(); }
 function p3CenApagar(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser apagado.'); return; }
   if(!confirm('Apagar o cenário “'+c.nome+'”? Os objetos e as paredes dele se perdem.')) return; delete _p3.dados.cenarios[_p3.cen]; _p3.dados.ordem=_p3.dados.ordem.filter(k=>k!==_p3.cen); _p3.cen=_p3.dados.ordem[0]; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
@@ -10768,6 +10884,7 @@ function _p3Iniciar(){
     if(_p3.ferr==='porta'){ modo='porta'; return; }
     if(_p3.ferr==='nome'){ modo='nome'; return; }
     if(_p3.ferr==='fluxo'){ modo='fluxo'; return; }
+    if(_p3.ferr==='medir' || _p3.ferr==='calibrar'){ modo='medir'; return; }
     // os pontos do fluxo selecionado: arrastar ajusta o caminho
     if(pc && c && _p3.selFluxo && (T.malhasPtFluxo||[]).length){ T.ray.setFromCamera(pc.v,camera); const hf=T.ray.intersectObjects(T.malhasPtFluxo,false)[0];
       if(hf){ if(!_p3Pode(true)){ ini.travaAviso=true; } else { modo='ptfluxo'; ini.f=c.fluxos.find(x=>x.id===_p3.selFluxo); ini.i=hf.object.userData.i; return; } } }
@@ -10797,7 +10914,7 @@ function _p3Iniciar(){
     if(!ini) return; if(Math.abs(ev.clientX-ini.x)+Math.abs(ev.clientY-ini.y)>4){ if(!ini.moveu && ini.travaAviso) _p3Pode(true); ini.moveu=true; }
     if(modo==='obj'){ const pc=noChao(ev); if(!pc || !ini.moveu) return;
       // o primeiro do grupo "encaixa" de 5 em 5 cm; os outros acompanham com o mesmo deslocamento, para o grupo não se desmanchar
-      const g0=ini.grupo[0], nx=_p3Arr(pc.x+g0.dx), nz=_p3Arr(pc.z+g0.dz), ddx=nx-g0.o.x, ddz=nz-g0.o.z;
+      const g0=ini.grupo[0], nx=_p3Arr(Math.max(-6,Math.min(60,pc.x+g0.dx))), nz=_p3Arr(Math.max(-6,Math.min(60,pc.z+g0.dz))), ddx=nx-g0.o.x, ddz=nz-g0.o.z;
       ini.grupo.forEach(g=>{ g.o.x=Math.round((g.o.x+ddx)*100)/100; g.o.z=Math.round((g.o.z+ddz)*100)/100; const m=T.malhas.find(x=>x.userData.id===g.o.id); if(m && m.parent){ m.parent.position.x=g.o.x; m.parent.position.z=g.o.z; } });
       ini.mexeu=true; _p3Desenhar(); }
     else if(modo==='ptfluxo'){ const pc=noChao(ev); if(!pc || !ini.moveu || !ini.f) return; ini.f.pts[ini.i]=_p3Arr(pc.x); ini.f.pts[ini.i+1]=_p3Arr(pc.z); ini.mexeu=true; _p3Montar(); }
@@ -10823,6 +10940,10 @@ function _p3Iniciar(){
         if(n>=4 && Math.hypot(x-t[n-2], z-t[n-1])<0.25){ _p3FluxoConcluir(); }                    // tocar de novo no último ponto conclui
         else { t.push(x,z); _p3Barra(); _p3Montar(); } } }
     else if(modo==='ptfluxo' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
+    else if(modo==='medir' && ini && !ini.moveu){ const pc=noChao(ev); if(pc){ const pt={x:Math.round(pc.x*100)/100, z:Math.round(pc.z*100)/100};
+        if(!_p3.medida || _p3.medida.b) _p3.medida={a:pt, b:null}; else _p3.medida.b=pt;
+        _p3Barra(); _p3Montar();
+        if(_p3.ferr==='calibrar' && _p3.medida.b){ const md=_p3.medida; setTimeout(()=>_p3Calibrar(md.a, md.b), 60); } } }
     else if(modo==='rot' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
     else if(modo==='ponta' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
     else if(modo==='ponta'){ _p3Painel(); _p3Montar(); }
@@ -10854,7 +10975,7 @@ function _p3Camera(){ const T=_p3.three; if(!T) return; const c=T.camera, sp=Mat
 function _p3Desenhar(){ const T=_p3.three; if(T) T.renderer.render(T.scene,T.camera); }
 /* onde um ponto do chão (x, z em metros) aparece na tela — usado nos testes e para posicionar avisos */
 window.p3NaTela=(x,z)=>{ const T=_p3.three; if(!T) return null; const v=new T.THREE.Vector3(x,0,z).project(T.camera), r=T.renderer.domElement.getBoundingClientRect(); return {x:r.left+(v.x+1)/2*r.width, y:r.top+(1-v.y)/2*r.height}; };
-window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, travado:_p3Travado(), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, grades:(_p3Cen()||{paredes:[]}).paredes.filter(p=>p[4]==='g').length, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), fluxos:((_p3Cen()||{}).fluxos||[]).map(f=>({...f, pts:f.pts.slice()})), selFluxo:_p3.selFluxo, fluxoTmp:_p3.fluxoTmp?_p3.fluxoTmp.slice():null, animados:_p3.three?(_p3.three.fluxAnim||[]).length:0, selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
+window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, travado:_p3Travado(), esc:(_p3Cen()||{}).esc||1, escOrig:_p3.escOrig, medida:_p3.medida?JSON.parse(JSON.stringify(_p3.medida)):null, analise:(()=>{ const c=_p3Cen(); if(!c) return null; const A=_p3Analise(c); return {choques:A.choques.map(x=>x.na+' × '+x.nb), estreitas:A.estreitas.map(x=>x.na+' ↔ '+x.nb+' = '+x.gap.toFixed(2))}; })(), paredes:(_p3Cen()||{paredes:[]}).paredes.map(p=>p.slice()), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, grades:(_p3Cen()||{paredes:[]}).paredes.filter(p=>p[4]==='g').length, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), fluxos:((_p3Cen()||{}).fluxos||[]).map(f=>({...f, pts:f.pts.slice()})), selFluxo:_p3.selFluxo, fluxoTmp:_p3.fluxoTmp?_p3.fluxoTmp.slice():null, animados:_p3.three?(_p3.three.fluxAnim||[]).length:0, selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
 function _p3Rotulo(txt, sub, escala, destaque){
   const THREE=window.THREE, cv=document.createElement('canvas'); cv.width=512; cv.height=160; const g=cv.getContext('2d');
   if(destaque){ g.fillStyle='rgba(245,158,11,.28)'; g.strokeStyle='#f59e0b'; g.lineWidth=6; const rr=(x,y,w,h,r)=>{ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }; rr(8,8,496,144,30); g.fill(); g.stroke(); }
@@ -10873,7 +10994,8 @@ function _p3Montar(){
   const base=new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.MeshBasicMaterial({color:0xdde4ea})); base.rotation.x=-Math.PI/2; base.position.set(8.58,-0.02,6.1); G.add(base);
   const grade=new THREE.GridHelper(40,40,0xc5cfd8,0xd3dbe2); grade.position.set(8.58,-0.01,6.1); G.add(grade);
   const tons={'Cozinha':0xfff7e6,'Dispensa':0xf1f5f9,'Câmara fria':0xe0f2fe,'Freezers':0xecfeff,'Escritório':0xf5f3ff,'WC':0xf0fdf4,'Circulação':0xfafaf9};
-  P3_COMODOS.forEach(r=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(r[3],r[4]), new THREE.MeshLambertMaterial({color:tons[r[0]]||0xffffff})); m.rotation.x=-Math.PI/2; m.position.set(r[1]+r[3]/2,0,r[2]+r[4]/2); G.add(m); });
+  const ke=c.esc||1;
+  P3_COMODOS.forEach(r=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(r[3]*ke,r[4]*ke), new THREE.MeshLambertMaterial({color:tons[r[0]]||0xffffff})); m.rotation.x=-Math.PI/2; m.position.set((r[1]+r[3]/2)*ke,0,(r[2]+r[4]/2)*ke); G.add(m); });
   // os nomes dos espaços (do cenário): podem ser renomeados, movidos, apagados e criados
   T.malhasRot=[];
   (c.rotulos||[]).forEach(r=>{ const sel=r.id===_p3.selRot, esc=r.area>0?Math.min(1,Math.max(.5,Math.sqrt(r.area)/5)):0.75;
@@ -10939,11 +11061,26 @@ function _p3Montar(){
     if(sel){ const l=_p3Rotulo('Porta '+String(d.larg).replace('.',',')+' m','',0.5); l.position.set(d.x,altF+0.4,d.z); G.add(l); } });
   if(_p3.pIni){ const mm=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.14,0.3,16), new THREE.MeshBasicMaterial({color:0xf59e0b})); mm.position.set(_p3.pIni.x,0.15,_p3.pIni.z); G.add(mm); }
   // objetos: cada um num grupo (caixa + arestas + nome), para andar inteiro ao arrastar
-  c.objs.forEach(o=>{ const sel=_p3.sels.includes(o.id);
+  const AN=_p3.conferir?_p3Analise(c):{choques:[],idsChoque:new Set(),estreitas:[]};
+  const cota=(x1,z1,x2,z2,txt,cor,y)=>{ const len=Math.hypot(x2-x1,z2-z1); if(len<0.02) return;
+    const ln=new THREE.Mesh(new THREE.PlaneGeometry(len,0.035), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, side:THREE.DoubleSide})); ln.rotation.x=-Math.PI/2; ln.rotation.z=-Math.atan2(z2-z1,x2-x1); ln.position.set((x1+x2)/2,y,(z1+z2)/2); ln.renderOrder=8; G.add(ln);
+    [[x1,z1],[x2,z2]].forEach(([x,z])=>{ const tq=new THREE.Mesh(new THREE.CircleGeometry(0.06,14), new THREE.MeshBasicMaterial({color:cor, depthTest:false, transparent:true, side:THREE.DoubleSide})); tq.rotation.x=-Math.PI/2; tq.position.set(x,y,z); tq.renderOrder=8; G.add(tq); });
+    const l=_p3Rotulo(txt,'',0.42,false); l.position.set((x1+x2)/2,y+0.25,(z1+z2)/2); G.add(l); };
+  // passagens estreitas: uma faixa laranja no vão, com a largura escrita
+  AN.estreitas.forEach(e=>{ const w=Math.max(0.05,e.x2-e.x1), d=Math.max(0.05,e.z2-e.z1);
+    const fx=new THREE.Mesh(new THREE.PlaneGeometry(w,d), new THREE.MeshBasicMaterial({color:0xf97316, transparent:true, opacity:0.42, depthWrite:false, side:THREE.DoubleSide})); fx.rotation.x=-Math.PI/2; fx.position.set((e.x1+e.x2)/2,0.045,(e.z1+e.z2)/2); fx.renderOrder=4; G.add(fx);
+    const l=_p3Rotulo(e.gap.toFixed(2).replace('.',',')+' m','',0.4,true); l.position.set((e.x1+e.x2)/2,0.5,(e.z1+e.z2)/2); G.add(l); });
+  // a medida da régua
+  if(_p3.medida && _p3.medida.a){ const A=_p3.medida.a, B=_p3.medida.b;
+    if(B) cota(A.x,A.z,B.x,B.z, Math.hypot(B.x-A.x,B.z-A.z).toFixed(2).replace('.',',')+' m', 0xdc2626, 0.09);
+    else { const tq=new THREE.Mesh(new THREE.CircleGeometry(0.1,18), new THREE.MeshBasicMaterial({color:0xdc2626, depthTest:false, transparent:true, side:THREE.DoubleSide})); tq.rotation.x=-Math.PI/2; tq.position.set(A.x,0.09,A.z); tq.renderOrder=8; G.add(tq); } }
+  // as folgas do objeto selecionado, dos quatro lados
+  if(_p3.sels.length===1){ const os=c.objs.find(x=>x.id===_p3.sels[0]); if(os) _p3Folgas(c,os).forEach(f=>cota(f.x1,f.z1,f.x2,f.z2, f.gap.toFixed(2).replace('.',',')+' m', f.gap<(_p3.passMin||1.2)?0xea580c:0x2563eb, 0.08)); }
+  c.objs.forEach(o=>{ const sel=_p3.sels.includes(o.id), bate=AN.idsChoque.has(o.id);
     const gr=new THREE.Group(); gr.position.set(o.x,0,o.z);
     const pessoa=o.forma==='pessoa' || (!o.forma && /^pessoa/i.test(o.nome||'') && o.w<=0.8);
     // a caixa serve para tocar e arrastar; na pessoa ela fica invisível e o boneco é desenhado por cima
-    const mm=new THREE.Mesh(new THREE.BoxGeometry(o.w,o.h,o.d), new THREE.MeshLambertMaterial({color:new THREE.Color(o.cor||'#2563eb'), emissive:sel?0x4a3200:0x000000, transparent:pessoa, opacity:pessoa?0:1, depthWrite:!pessoa}));
+    const mm=new THREE.Mesh(new THREE.BoxGeometry(o.w,o.h,o.d), new THREE.MeshLambertMaterial({color:new THREE.Color(bate?'#ef4444':(o.cor||'#2563eb')), emissive:bate?0x5a0000:(sel?0x4a3200:0x000000), transparent:pessoa, opacity:pessoa?0:1, depthWrite:!pessoa}));
     mm.position.set(0,o.h/2,0); mm.rotation.y=-(o.rot||0)*Math.PI/180; mm.userData.id=o.id; gr.add(mm); T.malhas.push(mm);
     if(pessoa){
       const H=o.h, k=H/1.7, roupa=new THREE.MeshLambertMaterial({color:new THREE.Color(o.cor||'#f59e0b'), emissive:sel?0x4a3200:0x000000}), calca=new THREE.MeshLambertMaterial({color:0x334155}), pele=new THREE.MeshLambertMaterial({color:0xe8b894});
@@ -10963,7 +11100,7 @@ function _p3Montar(){
       gr.add(bn);
       if(sel){ const an=new THREE.Mesh(new THREE.RingGeometry(0.34,0.42,32), new THREE.MeshBasicMaterial({color:0xf59e0b, side:THREE.DoubleSide})); an.rotation.x=-Math.PI/2; an.position.y=0.02; gr.add(an); }
     }
-    const ar=new THREE.LineSegments(new THREE.EdgesGeometry(mm.geometry), new THREE.LineBasicMaterial({color:sel?0xf59e0b:0x1f2937})); ar.position.copy(mm.position); ar.rotation.copy(mm.rotation); ar.visible=!pessoa; gr.add(ar);
+    const ar=new THREE.LineSegments(new THREE.EdgesGeometry(mm.geometry), new THREE.LineBasicMaterial({color:sel?0xf59e0b:(bate?0x7f1d1d:0x1f2937)})); ar.position.copy(mm.position); ar.rotation.copy(mm.rotation); ar.visible=!pessoa; gr.add(ar);
     const l=_p3Rotulo(o.nome, (sel&&_p3.sels.length===1)?(o.w+' × '+o.d+' m'):'', 0.5); l.position.set(0,o.h+0.35,0); gr.add(l);
     G.add(gr); });
   _p3Camera();
