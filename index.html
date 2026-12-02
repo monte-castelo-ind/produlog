@@ -5782,7 +5782,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='01/12/2026 · 50';
+  var VERSAO='02/12/2026 · 56';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -10364,13 +10364,41 @@ const P3_CATALOGO=[
   ['Balança',0.6,0.7,1.0,'#16a34a'],['Lixeira',0.5,0.5,0.8,'#15803d'],['Pessoa (referência)',0.5,0.3,1.7,'#f59e0b','pessoa'],['Caixa livre',1.0,1.0,1.0,'#2563eb']];
 const P3_CORES=['#2563eb','#0e7490','#16a34a','#ca8a04','#b45309','#dc2626','#7c3aed','#475569','#94a3b8','#e2e8f0'];
 let _p3={dados:null, cen:'', sel:'', sels:[], multi:false, selPorta:'', selRot:'', selFluxo:'', fluxoTmp:null, verFluxo:true, medida:null, conferir:true, passMin:1.2, escOrig:1, selParede:-1, vista:'3d', paredes:'baixas', ferr:'', pIni:null, ouvindo:false, pronto:false, three:null, sujo:false, salvando:null, status:''};
+/* ── SEGUNDA PLANTA: as câmaras frias da produção ──
+   Só os espaços marcados "CÂMARA FRIA" na planta enviada, cada um na
+   posição real em relação aos outros (por isso há um vão entre os
+   grupos: ali ficam embalagem, caixas vazias e túneis, que não entram).
+   Escala tirada das áreas escritas (1 px da foto ≈ 5,3 cm).
+   Cada linha: [nome, x, z, largura, profundidade, área do rótulo]
+   (área 0 = pedaço de piso sem nome próprio; sem o 6º valor = calculada). */
+const P3_CAM_COMODOS=[
+  ['Câmara fria 1',0,7.01,8.6,11.42],['Câmara fria 2',8.6,0,5.58,8.5,47.3],['Câmara fria 3',8.6,16.57,2.12,1.86],
+  ['Câmara fria 4',18.27,3.93,15.08,6.11],['Câmara fria 5',33.35,3.93,2.97,4.25,11.74],
+  ['Câmara fria 6',36.32,7.01,5.89,4.14,31.88],['Câmara fria 6',33.35,8.18,2.97,2.97,0],
+  ['Câmara fria 7',33.35,11.15,6.58,4.89,33.88],['Câmara fria 8',39.93,11.15,2.28,4.89,10.8]];
+const P3_CAM_PAREDES=[
+  [0,7.01,8.6,7.01],[0,7.01,0,18.43],[0,18.43,10.72,18.43],[8.6,0,8.6,18.43],[8.6,0,14.18,0],[14.18,0,14.18,8.5],[8.6,8.5,14.18,8.5],[8.6,16.57,10.72,16.57],[10.72,16.57,10.72,18.43],
+  [18.27,3.93,36.32,3.93],[18.27,10.04,33.35,10.04],[18.27,3.93,18.27,10.04],[33.35,3.93,33.35,16.04],[36.32,3.93,36.32,8.18],[33.35,8.18,36.32,8.18],
+  [36.32,7.01,42.21,7.01],[42.21,7.01,42.21,16.04],[33.35,11.15,42.21,11.15],[39.93,11.15,39.93,16.04],[33.35,16.04,42.21,16.04]];
+/* as portas que aparecem na planta (posição e largura aproximadas): [horizontal?, x, z, largura] */
+const P3_CAM_PORTAS=[[0,0,10.3,2.6],[0,8.6,10.1,2.6],[0,8.6,13.2,1.7],[1,12.7,0,2.4],[1,9.5,18.43,1.2],[0,18.27,9.3,1.2],[0,33.35,9.3,1.2],[0,36.32,7.6,1.1],[1,38.3,7.01,2.0],[1,39.3,11.15,0.9],[1,40.6,11.15,1.0],[0,33.35,13.4,1.0]];
+/* as plantas-base. Cada cenário pertence a uma (campo pl); cada uma tem o seu original travado. */
+const P3_PLANTAS={ adm:{orig:'original', nome:'Original (planta enviada)', comodos:()=>P3_COMODOS, paredes:()=>P3_PAREDES_BASE, esc:'escOrig'},
+                   cam:{orig:'original_cam', nome:'Original · Câmaras frias (produção)', comodos:()=>P3_CAM_COMODOS, paredes:()=>P3_CAM_PAREDES, esc:'escOrigCam'} };
+const _p3EhOrig=k=>k==='original' || k==='original_cam';
+const _p3Pl=c=>P3_PLANTAS[(c&&c.pl)||'adm']||P3_PLANTAS.adm;
+/* o retângulo que envolve as paredes do cenário: para centralizar e enquadrar */
+function _p3Caixao(c){ let x1=1e9,x2=-1e9,z1=1e9,z2=-1e9; ((c&&c.paredes)||[]).forEach(p=>{ x1=Math.min(x1,p[0],p[2]); x2=Math.max(x2,p[0],p[2]); z1=Math.min(z1,p[1],p[3]); z2=Math.max(z2,p[1],p[3]); });
+  if(x1>x2) return {cx:8.58,cz:6.1,w:17.2,d:12.2}; return {cx:(x1+x2)/2, cz:(z1+z2)/2, w:x2-x1, d:z2-z1}; }
 /* os nomes dos espaços que vêm com a planta (centro de cada cômodo e a área calculada) */
-function _p3RotulosBase(){ return P3_COMODOS.map((r,i)=>({id:'r'+i, nome:r[0], x:Math.round((r[1]+r[3]/2)*100)/100, z:Math.round((r[2]+r[4]/2)*100)/100, area:Math.round(r[3]*r[4]*10)/10})); }
+function _p3RotulosBase(pl){ return (P3_PLANTAS[pl||'adm']||P3_PLANTAS.adm).comodos().filter(r=>r[5]!==0).map((r,i)=>({id:'r'+i, nome:r[0], x:Math.round((r[1]+r[3]/2)*100)/100, z:Math.round((r[2]+r[4]/2)*100)/100, area:r[5]>0?r[5]:Math.round(r[3]*r[4]*10)/10})); }
 function _p3Base(){
   const objs=[]; let n=0;
   for(let l=0;l<2;l++) for(let c=0;c<5;c++) objs.push({id:'o'+(++n), nome:'Freezer '+n, x:3.75+c*1.02, z:0.95+l*1.75, w:0.85, d:1.5, h:2.0, rot:0, cor:'#e2e8f0'});
   objs.push({id:'o'+(++n), nome:'Fogão industrial 6 bocas', x:5.9, z:11.55, w:1.6, d:1.05, h:0.85, rot:0, cor:'#334155'});
-  return {cenarios:{original:{nome:'Original (planta enviada)', travado:true, objs, portas:[], fluxos:[], rotulos:_p3RotulosBase(), paredes:P3_PAREDES_BASE.map(p=>p.slice())}}, ordem:['original']};
+  return {cenarios:{original:{nome:'Original (planta enviada)', pl:'adm', travado:true, objs, portas:[], fluxos:[], rotulos:_p3RotulosBase('adm'), paredes:P3_PAREDES_BASE.map(p=>p.slice())},
+      original_cam:{nome:P3_PLANTAS.cam.nome, pl:'cam', travado:true, objs:[], fluxos:[], rotulos:_p3RotulosBase('cam'), paredes:P3_CAM_PAREDES.map(p=>p.slice()),
+        portas:P3_CAM_PORTAS.map((d,i)=>({id:'pb'+i, h:!!d[0], x:d[1], z:d[2], larg:d[3], lado:0}))}}, ordem:['original','original_cam']};
 }
 /* O cenário "original" é a planta como foi enviada. Ele não é gravado
    no banco: é refeito daqui toda vez, então não tem como ser alterado.
@@ -10387,11 +10415,13 @@ function _p3Escalar(c, k){
   c.esc=Math.round((c.esc||1)*k*10000)/10000;
 }
 function _p3ComOriginal(d){
-  const base=_p3Base().cenarios.original, cen={original:base};
+  const B=_p3Base().cenarios, cen={original:B.original, original_cam:B.original_cam};
   _p3.escOrig=(d && d.escOrig>0)?d.escOrig:(_p3.escOrig||1);
-  if(Math.abs(_p3.escOrig-1)>0.0001) _p3Escalar(base, _p3.escOrig);
-  Object.keys((d&&d.cenarios)||{}).forEach(k=>{ if(k!=='original') cen[k]=d.cenarios[k]; });
-  const ordem=['original'].concat(((d&&d.ordem)||Object.keys((d&&d.cenarios)||{})).filter(k=>k!=='original' && cen[k]));
+  _p3.escOrigCam=(d && d.escOrigCam>0)?d.escOrigCam:(_p3.escOrigCam||1);
+  if(Math.abs(_p3.escOrig-1)>0.0001) _p3Escalar(B.original, _p3.escOrig);
+  if(Math.abs(_p3.escOrigCam-1)>0.0001) _p3Escalar(B.original_cam, _p3.escOrigCam);
+  Object.keys((d&&d.cenarios)||{}).forEach(k=>{ if(!_p3EhOrig(k)) cen[k]=d.cenarios[k]; });
+  const ordem=['original','original_cam'].concat(((d&&d.ordem)||Object.keys((d&&d.cenarios)||{})).filter(k=>!_p3EhOrig(k) && cen[k]));
   Object.keys(cen).forEach(k=>{ if(!ordem.includes(k)) ordem.push(k); });
   return {cenarios:cen, ordem};
 }
@@ -10415,12 +10445,12 @@ function _p3Escutar(){
          trocasse os dados por essa cópia, um arrasto em andamento ficava
          segurando o objeto antigo e o item "parava" no meio do caminho. */
       if(d && d.rev && d.rev===_p3.rev && _p3.dados) return;
-      if(d && d.passMin>0) _p3.passMin=d.passMin;
+      if(d && d.passMin>0) _p3.passMin=d.passMin; if(d && d.ppc) _p3.ppc=d.ppc; if(d && d.estq){ _p3.estq=d.estq; _p3.estqEm=d.estqEm||''; } if(d && d.cls && Array.isArray(d.cls.lista)) _p3.cls=d.cls;
       _p3.dados=_p3ComOriginal(d);
       // o Firestore não guarda lista dentro de lista: as paredes vão como objetos e voltam aqui
-      Object.values(_p3.dados.cenarios).forEach(c=>{ c.objs=c.objs||[]; c.portas=c.portas||[]; c.fluxos=c.fluxos||[]; c.esc=c.esc||1; if(!Array.isArray(c.rotulos)) c.rotulos=_p3RotulosBase(); c.paredes=(c.paredes||[]).map(p=>Array.isArray(p)?p:(p.t?[p.a,p.b,p.c,p.d,p.t]:[p.a,p.b,p.c,p.d])); });
+      Object.values(_p3.dados.cenarios).forEach(c=>{ c.objs=c.objs||[]; c.portas=c.portas||[]; c.fluxos=c.fluxos||[]; c.esc=c.esc||1; c.pl=c.pl||'adm'; if(!Array.isArray(c.rotulos)) c.rotulos=_p3RotulosBase(c.pl); c.paredes=(c.paredes||[]).map(p=>Array.isArray(p)?p:(p.t?[p.a,p.b,p.c,p.d,p.t]:[p.a,p.b,p.c,p.d])); });
       // abre no último cenário editável, se houver; senão, no original
-      if(!_p3.dados.cenarios[_p3.cen]) _p3.cen=_p3.dados.ordem[_p3.dados.ordem.length-1];
+      if(!_p3.dados.cenarios[_p3.cen] || !_p3Vis().includes(_p3.cen)){ if(_p3.setor) _p3CenValido(); else { const ed=_p3.dados.ordem.filter(k=>!_p3EhOrig(k)); _p3.cen=ed.length?ed[ed.length-1]:'original'; } }
       _p3.pronto=true; _p3.ultimo=_p3Foto(); _p3.hist=[]; _p3.refazer=[];
       if(document.querySelector('.screen.active')?.id==='s-planta3d'){ _p3Painel(); _p3Montar(); }
     }catch(e){ console.error('planta3d', e); }
@@ -10430,7 +10460,7 @@ function _p3Escutar(){
    A cada alteração, guarda como a planta estava ANTES. Vale para tudo:
    mover, girar, excluir, portas, paredes, nomes e cenários. Guarda as
    últimas 80 alterações, enquanto a tela estiver aberta. */
-const _p3Foto=()=>JSON.stringify({c:_p3.dados?Object.fromEntries(Object.entries(_p3.dados.cenarios).filter(([k])=>k!=='original')):{}, o:_p3.dados?_p3.dados.ordem:[], cen:_p3.cen, eo:_p3.escOrig||1});
+const _p3Foto=()=>JSON.stringify({c:_p3.dados?Object.fromEntries(Object.entries(_p3.dados.cenarios).filter(([k])=>!_p3EhOrig(k))):{}, o:_p3.dados?_p3.dados.ordem:[], cen:_p3.cen, eo:_p3.escOrig||1, eoc:_p3.escOrigCam||1});
 function _p3Mudou(tipo){
   // várias setas seguidas (ou vários ajustes do mesmo campo) contam como um passo só no desfazer
   const agoraT=Date.now(), junta=tipo && tipo===_p3.histTipo && (agoraT-(_p3.histQuando||0))<900;
@@ -10440,9 +10470,9 @@ function _p3Mudou(tipo){
 }
 function _p3Restaurar(foto){
   const f=JSON.parse(foto);
-  _p3.escOrig=f.eo||1;
-  _p3.dados=_p3ComOriginal({cenarios:f.c, ordem:f.o, escOrig:_p3.escOrig});
-  _p3.cen=_p3.dados.cenarios[f.cen]?f.cen:_p3.dados.ordem[_p3.dados.ordem.length-1];
+  _p3.escOrig=f.eo||1; _p3.escOrigCam=f.eoc||1;
+  _p3.dados=_p3ComOriginal({cenarios:f.c, ordem:f.o, escOrig:_p3.escOrig, escOrigCam:_p3.escOrigCam});
+  _p3.cen=_p3.dados.cenarios[f.cen]?f.cen:'original';
   const c=_p3Cen(); _p3.sels=_p3.sels.filter(id=>c.objs.some(o=>o.id===id)); _p3.sel=_p3.sels[_p3.sels.length-1]||'';
   if(!(c.portas||[]).some(x=>x.id===_p3.selPorta)) _p3.selPorta=''; if(!(c.rotulos||[]).some(x=>x.id===_p3.selRot)) _p3.selRot=''; if(!(c.fluxos||[]).some(x=>x.id===_p3.selFluxo)) _p3.selFluxo=''; if(!c.paredes[_p3.selParede]) _p3.selParede=-1; _p3.pIni=null;      // a parede selecionada continua selecionada ao desfazer
   _p3.ultimo=foto; _p3.histTipo=''; _p3Gravar(); _p3Barra(); _p3Painel(); _p3Montar();
@@ -10455,9 +10485,9 @@ function _p3Gravar(){
   clearTimeout(_p3.salvando);
   _p3.salvando=setTimeout(async()=>{
     try{
-      const cen={}; Object.keys(_p3.dados.cenarios).forEach(k=>{ if(k==='original') return; const c=_p3.dados.cenarios[k]; cen[k]={nome:c.nome, esc:c.esc||1, objs:c.objs, portas:c.portas||[], rotulos:c.rotulos||[], fluxos:c.fluxos||[], paredes:c.paredes.map(p=>({a:p[0],b:p[1],c:p[2],d:p[3],...(p[4]?{t:p[4]}:{})}))}; });
+      const cen={}; Object.keys(_p3.dados.cenarios).forEach(k=>{ if(_p3EhOrig(k)) return; const c=_p3.dados.cenarios[k]; cen[k]={nome:c.nome, ...(c.dono?{dono:c.dono}:{}), pl:c.pl||'adm', esc:c.esc||1, alt:c.alt||{}, objs:c.objs, portas:c.portas||[], rotulos:c.rotulos||[], fluxos:c.fluxos||[], paredes:c.paredes.map(p=>({a:p[0],b:p[1],c:p[2],d:p[3],...(p[4]?{t:p[4]}:{})}))}; });
       _p3.rev=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-      await setDoc(doc(db,'configuracoes','planta3d'),{cenarios:cen, ordem:_p3.dados.ordem.filter(k=>k!=='original'), atualizadoEm:agora(), por:_demAutor(), rev:_p3.rev, escOrig:_p3.escOrig||1, passMin:_p3.passMin||1.2});
+      await setDoc(doc(db,'configuracoes','planta3d'),{cenarios:cen, ordem:_p3.dados.ordem.filter(k=>!_p3EhOrig(k)), atualizadoEm:agora(), por:_demAutor(), rev:_p3.rev, escOrig:_p3.escOrig||1, escOrigCam:_p3.escOrigCam||1, passMin:_p3.passMin||1.2, ppc:_p3.ppc||{}, estq:_p3.estq||{}, estqEm:_p3.estqEm||'', cls:_p3Cls()});
       _p3.sujo=false; _p3.status='✓ salvo às '+agora().slice(11,16);
     }catch(e){ _p3.status='⚠ não salvou: '+((e&&(e.code||e.message))||e); }
     _p3Status();
@@ -10466,8 +10496,46 @@ function _p3Gravar(){
 function _p3Status(){ const el=document.getElementById('p3-status'); if(el){ el.textContent=_p3.status||''; el.style.display=_p3.status?'block':'none'; } }
 function p3Abrir(){
   if(window.adminMode!==true){ alert('Só o admin.'); return; }
-  _p3Escutar(); goTo('s-planta3d'); _p3Tela();
+  _p3.setor=null; _p3.modoEst=false; _p3Escutar(); goTo('s-planta3d'); _p3Tela();
 }
+/* ── PLANTA LIBERADA PARA UM SETOR ──
+   O admin libera uma planta específica para um setor (Abas por setor, ou o botão "Liberar para setor" aqui).
+   O setor vê o original daquela planta (travado) e os layouts que ele mesmo criou; não vê os do admin
+   nem os de outro setor. O admin vê todos, com o nome do setor ao lado. */
+const P3_LIB={adm:'x:p3-adm', cam:'x:p3-cam'}, P3_PL_NOME={adm:'Cozinha', cam:'Câmaras frias'};
+function p3AbrirSetor(pl){
+  if(!P3_PLANTAS[pl]) return;
+  const setor=_acxSetorDaTela(_navTelaAtual()) || (window.adminMode===true?'':String(window.setorAtual||''));
+  if(!setor){ p3Abrir(); return; }
+  if(window.adminMode!==true && !((_acxCfg[setor]||[]).includes(P3_LIB[pl]))){ alert('Esta planta não está liberada para este setor.'); return; }
+  _p3.setor={setor, pl}; _p3.modoEst=false; _p3.ferr=''; _p3.sels=[]; _p3.sel='';
+  if(_p3.dados) _p3CenValido();
+  _p3Escutar(); goTo('s-planta3d'); _p3Tela(); setTimeout(()=>{ try{ p3Centralizar(); }catch(e){} }, 600);
+}
+/* os cenários que quem está na tela pode ver */
+function _p3Vis(){ const S=_p3.setor, D=_p3.dados; if(!D) return []; if(!S) return D.ordem.slice();
+  return D.ordem.filter(k=>{ const c=D.cenarios[k]; return c && (c.pl||'adm')===S.pl && (_p3EhOrig(k) || c.dono===S.setor); }); }
+function _p3CenValido(){ const v=_p3Vis(); if(v.includes(_p3.cen)) return; const ed=v.filter(k=>!_p3EhOrig(k)); _p3.cen=ed.length?ed[ed.length-1]:(v[0]||'original'); }
+/* admin: escolher os setores que enxergam a planta do cenário aberto */
+function p3Liberar(){
+  if(window.adminMode!==true || _p3.setor) return; const c=_p3Cen(); if(!c) return; const pl=c.pl||'adm', id=P3_LIB[pl];
+  let ov=document.getElementById('p3-lib'); if(!ov){ ov=document.createElement('div'); ov.id='p3-lib'; ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;'; ov.onclick=e=>{ if(e.target===ov) ov.remove(); }; document.body.appendChild(ov); }
+  const setores=Object.keys(DESTINOS).filter(k=>k!=='admin'), D=_p3.dados;
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:440px;width:100%;padding:20px;max-height:92vh;overflow:auto;">'+
+    '<div style="font-size:18px;font-weight:800;">👥 Liberar a planta “'+P3_PL_NOME[pl]+'”</div>'+
+    '<div style="font-size:12.5px;color:#64748b;margin:6px 0 12px;line-height:1.5;">Marque os setores que podem abrir <b>esta planta</b>. O setor vê o original (travado) e cria os próprios layouts; não vê os seus nem os de outro setor. O cartão aparece no topo da tela inicial dele.</div>'+
+    setores.map(k=>{ const on=(_acxCfg[k]||[]).includes(id), n=D?D.ordem.filter(q=>D.cenarios[q] && D.cenarios[q].dono===k && (D.cenarios[q].pl||'adm')===pl).length:0;
+      return '<label style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-top:1px solid #eee;cursor:pointer;font-size:14px;"><input type="checkbox" '+(on?'checked':'')+' onchange="p3LiberarSetor(\''+k+'\',this.checked)" style="width:20px;height:20px;"><span style="flex:1;font-weight:600;">'+String(NOMES[k]||k)+'</span>'+(n?'<span style="font-size:12px;color:#64748b;">'+n+' layout(s)</span>':'')+'</label>'; }).join('')+
+    '<button class="btn btn-primary" style="width:100%;margin:14px 0 0;" onclick="document.getElementById(\'p3-lib\').remove()">Pronto</button></div>';
+}
+async function p3LiberarSetor(setor, on){
+  if(window.adminMode!==true) return; const c=_p3Cen(); if(!c) return; const id=P3_LIB[c.pl||'adm'];
+  const l=(_acxCfg[setor]||[]).filter(x=>x!==id); if(on) l.push(id);
+  _acxCfg={..._acxCfg, [setor]:l}; _p3Painel();
+  try{ await setDoc(doc(db,'configuracoes','acessosSetores'),{setores:_acxCfg, atualizadoEm:agora(), por:_demAutor()}); }
+  catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); }
+}
+Object.assign(window,{p3AbrirSetor,p3Liberar,p3LiberarSetor});
 /* carrega a three.js só agora */
 function _p3Lib(){
   return new Promise((ok,erro)=>{
@@ -10502,12 +10570,14 @@ function _p3Barra(){
     '<button class="pt-btn'+(_p3.ferr==='fluxo'?' pri':'')+'" onclick="p3Ferr(\'fluxo\')" title="Desenha o caminho que as pessoas (ou o produto) fazem">➰ '+(_p3.ferr==='fluxo'?((_p3.fluxoTmp&&_p3.fluxoTmp.length>=4)?'Concluir o fluxo ✓':'Toque no caminho…'):'Fluxo')+'</button>'+
     (((_p3Cen()||{}).fluxos||[]).length?'<button class="pt-btn" onclick="p3VerFluxo()" title="Mostrar ou esconder os fluxos">'+(_p3.verFluxo?'👁 Fluxos':'🚫 Fluxos ocultos')+'</button>':'')+
     '<button class="pt-btn'+(_p3.ferr==='medir'?' pri':'')+'" onclick="p3Ferr(\'medir\')" title="Mede a distância entre dois pontos">📏 '+(_p3.ferr==='medir'?'Toque em dois pontos…':'Medir')+'</button>'+
-    '<button class="pt-btn'+(_p3.ferr==='calibrar'?' pri':'')+'" onclick="p3Ferr(\'calibrar\')" title="Acerta a escala da planta por uma medida real">🎚 '+(_p3.ferr==='calibrar'?'Toque em dois pontos…':'Calibrar')+'</button>'+
+    (_p3.setor?'':'<button class="pt-btn'+(_p3.ferr==='calibrar'?' pri':'')+'" onclick="p3Ferr(\'calibrar\')" title="Acerta a escala da planta por uma medida real">🎚 '+(_p3.ferr==='calibrar'?'Toque em dois pontos…':'Calibrar')+'</button>')+
     '<button class="pt-btn" onclick="p3Conferir()" title="Liga ou desliga os avisos de choque e de passagem estreita">'+(_p3.conferir?'🔎 Conferência ligada':'🔎 Conferência desligada')+'</button>'+
     '<button class="pt-btn'+(_p3.ferr==='area'?' pri':'')+'" onclick="p3Ferr(\'area\')" title="Arraste um retângulo na planta para selecionar vários objetos">⬚ '+(_p3.ferr==='area'?'Arraste sobre os objetos…':'Selecionar vários')+'</button>'+
     '<button class="pt-btn" onclick="p3Desfazer()" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"'+((_p3.hist||[]).length?'':' disabled')+'>↶ Desfazer</button>'+
     '<button class="pt-btn" onclick="p3Refazer()" title="Refazer (Ctrl+Y)" aria-label="Refazer"'+((_p3.refazer||[]).length?'':' disabled')+'>↷</button>'+
     '<button class="pt-btn" onclick="p3Centralizar()">🎯 Centralizar</button>'+
+    '<button class="pt-btn" onclick="p3Portas()" title="Mostra as portas fechadas ou abertas (só muda a visão)">🚪 '+(_p3.portasFechadas?'Portas fechadas':'Portas abertas')+'</button>'+
+    (_p3.setor?'':'<button class="pt-btn'+(_p3.modoEst?' pri':'')+'" onclick="p3EstAbrir()" title="Organizar os produtos nas câmaras, pelo estoque">📦 Estoque nas câmaras</button>')+
     '<button class="pt-btn" onclick="p3Foto()">📷 Salvar imagem</button>'+
     '';
   const d=document.getElementById('p3-dica'); if(d) d.textContent=_p3.ferr==='parede'?(_p3.pIni?'Agora toque onde a parede termina.':'Toque onde a parede começa. (Fica reta: horizontal ou vertical.)')
@@ -10521,15 +10591,250 @@ function _p3Barra(){
     :_p3.sels.length?'Setas movem 5 cm · Shift + seta 50 cm · Alt + seta 1 cm · R gira · Delete exclui · Ctrl+Z desfaz · Ctrl ou Shift + clique seleciona vários · Esc solta'
     :(_p3.vista==='3d'?'Arraste o fundo para girar · dois dedos ou botão direito para mover · role para aproximar · arraste um objeto para mudar de lugar':'Arraste o fundo para mover a planta · role para aproximar · arraste um objeto para mudar de lugar');
 }
+/* ── ESTOQUE NAS CÂMARAS ─────────────────────────────────────────────
+   Cada produto guardado numa câmara vira um BLOCO de pilhas de caixas,
+   do tamanho real: estoque (o colado do ELIGO) ÷ pacotes por caixa =
+   caixas; caixas ÷ altura da câmara (em caixas) = pilhas; cada pilha
+   ocupa uma caixa de fruteira no chão (60 × 40 cm). O bloco cresce e
+   encolhe sozinho com o estoque. É um objeto como os outros: arrasta,
+   gira, entra na conferência de choque e de passagem.
+   · pacotes por caixa: vale para todos os cenários (campo ppc)
+   · altura de cada câmara e em que câmara fica cada produto: do cenário */
+const P3_CX={l:0.6, p:0.4, h:0.31};
+/* o estoque usado aqui é o que foi colado NESTA tela (campo estq do documento da planta): não vem de outro lugar do sistema */
+const _p3EstDe=cod=>Math.max(0,Math.round(Number((_p3.estq||{})[_laCodN(cod)])||0));
+function p3EstImportar(){
+  document.getElementById('p3-imp')?.remove();
+  const ov=document.createElement('div'); ov.id='p3-imp';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:520px;width:100%;padding:20px;">'+
+    '<div style="font-size:18px;font-weight:800;">📥 Importar o estoque das câmaras</div>'+
+    '<div style="font-size:12.5px;color:#64748b;margin:6px 0 10px;line-height:1.5;">Cole duas colunas: <b>código</b> e <b>quantidade</b> (em pacotes), como nos outros lugares do sistema. Cada colagem <b>substitui</b> o estoque anterior desta tela. Ele vale só aqui, na organização das câmaras.</div>'+
+    '<textarea id="p3-imp-txt" placeholder="Produto\tEstoque atual\n122\t1.049,\n3\t109,\n6\t5,67" style="width:100%;box-sizing:border-box;height:220px;font-family:monospace;font-size:13px;padding:10px;border-radius:10px;border:1px solid #d1d5db;"></textarea>'+
+    '<div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="document.getElementById(\'p3-imp\').remove()">Cancelar</button><button class="btn btn-primary" style="flex:2;margin:0;" onclick="p3EstImportarOk()">Importar</button></div></div>';
+  document.body.appendChild(ov); setTimeout(()=>{ const t=document.getElementById('p3-imp-txt'); if(t) t.focus(); },50);
+}
+function p3EstImportarOk(){
+  const txt=(document.getElementById('p3-imp-txt')||{}).value||''; const estq={}, ruins=[]; let ok=0;
+  txt.split(/\r?\n/).forEach(l=>{ if(!l.trim()) return; let p=l.split('\t'); if(p.length<2) p=l.trim().split(/\s*;\s*|\s{1,}/); if(p.length<2){ ruins.push(l); return; }
+    const dig=String(p[0]).replace(/\D/g,''), cod=dig?_laCodN(dig):'', qtd=_laLerQtd(p[p.length-1]);
+    if(!cod || qtd===null){ if(!/produto|c[oó]d|estoque|quant/i.test(l)) ruins.push(l); return; }
+    estq[cod]=(estq[cod]||0)+qtd; ok++; });
+  if(!ok){ alert('Não encontrei nenhuma linha com código e quantidade.'); return; }
+  _p3.estq=estq; _p3.estqEm=agora(); _p3Gravar();
+  document.getElementById('p3-imp')?.remove(); _p3Montar(); _p3Painel();
+  alert('✓ '+ok+' produto(s) importado(s).'+(ruins.length?('\n\n'+ruins.length+' linha(s) não reconhecida(s):\n'+ruins.slice(0,6).join('\n')):''));
+}
+Object.assign(window,{p3EstImportar,p3EstImportarOk});
+function _p3Regioes(c){
+  const k=c.esc||1, R={};
+  _p3Pl(c).comodos().forEach(r=>{ const o=R[r[0]]||(R[r[0]]={base:r[0], rects:[], area:0}); o.rects.push({x1:r[1]*k, z1:r[2]*k, x2:(r[1]+r[3])*k, z2:(r[2]+r[4])*k}); o.area+=r[3]*r[4]*k*k; });
+  const dentro=(o,x,z)=>o.rects.some(q=>x>=q.x1 && x<=q.x2 && z>=q.z1 && z<=q.z2);
+  return Object.values(R).map(o=>{ const rt=(c.rotulos||[]).find(t=>dentro(o,t.x,t.z)); o.nome=rt?rt.nome:o.base; o.tem=(x,z)=>dentro(o,x,z); return o; });
+}
+const _p3Alt=(c,base)=>Math.max(1,parseInt((c.alt||{})[base])||6);
+/* recalcula o tamanho de cada bloco de produto pelo estoque de agora */
+function _p3EstRecalc(c){
+  if(!c || !c.objs.some(o=>o.prod)) return;
+  const regs=_p3Regioes(c);
+  c.objs.forEach(o=>{ if(!o.prod) return;
+    const est=_p3EstDe(o.prod), ppc=Number((_p3.ppc||{})[_laCodN(o.prod)])||0;
+    const onde=regs.find(r=>r.tem(o.x,o.z)); const reg=regs.find(r=>r.base===o.cam), alt=reg?_p3Alt(c,reg.base):6;
+    const caixas=ppc?Math.ceil(est/ppc):0, pilhas=Math.ceil(caixas/alt), prof=Math.min(Math.max(1,parseInt(o.prof)||2), Math.max(1,pilhas)), cols=Math.max(1,Math.ceil(pilhas/prof));
+    o.w=Math.round(cols*P3_CX.l*100)/100; o.d=Math.round(prof*P3_CX.p*100)/100; o.h=caixas?Math.round(Math.min(alt,caixas)*P3_CX.h*100)/100:0.06;
+    o.cx=caixas; o.pil=pilhas; o.est=est; o.cam=reg?reg.base:''; o.fora=!onde; o.nome=(o.pnome||o.prod)+(caixas?(' · '+caixas+' cx'):(ppc?' · sem estoque':' · falta pct/caixa')); });
+}
+function _p3EstProdutos(){
+  const base=(typeof _laProdutosUnicos==='function'?_laProdutosUnicos():[]).filter(p=>p.cod).map(p=>({cod:String(p.cod), nome:p.nome})), tem=new Set(base.map(p=>_laCodN(p.cod)));
+  Object.keys(_p3.estq||{}).forEach(k=>{ if(!tem.has(k)) base.push({cod:k, nome:''}); });          // código colado que não está no cadastro: aparece mesmo assim
+  return base.map(p=>{ const t=(typeof _ajRefTipoProduto==='function')?_ajRefTipoProduto(p.cod):'outro';
+    return {cod:String(p.cod), k:_laCodN(p.cod), nome:p.nome||('cód '+p.cod+' (sem cadastro)'), tipo:t==='pao'?'pao':'salgado', est:_p3EstDe(p.cod)}; })
+    .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+let _p3Est={tipo:'todos', busca:'', soEst:true, cam:''};
+/* ── classes de produto: cada classe tem uma cor, e a caixa do produto sai nessa cor.
+   Sem escolha manual, a classe é sugerida pelo nome do produto. ── */
+const P3_CLS_PADRAO=[['usi','Usifood','#8b5cf6'],['fol','Folhados','#ef4444'],['fri','Fritos','#3b82f6'],['ass','Assados','#f59e0b'],['doc','Doces','#ec4899'],['pao','Pães','#eab308'],['out','Outros','#94a3b8']];
+const P3_CLS_RE={usi:/USIFOOD|USI FOOD|IFOOD/, fol:/FOLHAD/, fri:/FRIT|COXINHA|RISOLE|RISSOLE|KIBE|QUIBE|BOLINH|CROQUETE|PASTEL|ENROLADINHO|CHURRO/, doc:/DOCE|CUCA|BOLO|SONHO|BRIGADEIRO|TORTA|COOKIE|BISCOITO/, ass:/ASSAD|ESFIHA|ESFIRRA|EMPAD|QUICHE|HAMBURG|PIZZA|CALZONE/};
+const P3_CLS_CORES=['#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#6366f1','#8b5cf6','#d946ef','#ec4899','#a16207','#64748b','#94a3b8','#1f2937','#f5f5f4'];
+function _p3Cls(){ const a=_p3.cls; if(!a || !Array.isArray(a.lista) || !a.lista.length) _p3.cls={lista:P3_CLS_PADRAO.map(c=>({id:c[0],nome:c[1],cor:c[2]})), prod:(a&&a.prod)||{}}; if(!_p3.cls.prod) _p3.cls.prod={}; return _p3.cls; }
+function _p3ClsDe(cod, nome, tipo){ const C=_p3Cls(), m=C.prod[_laCodN(cod)], esc=m&&C.lista.find(x=>x.id===m); if(esc) return esc;
+  const n=String(nome||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); let id='';
+  for(const q of ['usi','fol','fri']) if(!id && P3_CLS_RE[q].test(n)) id=q;
+  if(!id && tipo==='pao') id='pao';
+  for(const q of ['doc','ass']) if(!id && P3_CLS_RE[q].test(n)) id=q;
+  return C.lista.find(x=>x.id===id) || C.lista.find(x=>x.id==='out') || C.lista[C.lista.length-1]; }
+let _p3ClsM={cod:'', cls:''};
+function p3ClsAbrir(cod, cls){ const p=cod?_p3EstProdutos().find(x=>x.k===_laCodN(cod)):null; _p3ClsM={cod:p?p.cod:'', nome:p?p.nome:'', tipo:p?p.tipo:'', cls:cls||(p?_p3ClsDe(p.cod,p.nome,p.tipo).id:_p3Cls().lista[0].id)}; _p3ClsRender(); }
+function _p3ClsRender(){
+  const C=_p3Cls(), M=_p3ClsM, esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'), at=C.lista.find(x=>x.id===M.cls)||C.lista[0];
+  let ov=document.getElementById('p3-cls'); if(!ov){ ov=document.createElement('div'); ov.id='p3-cls'; ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;'; ov.onclick=e=>{ if(e.target===ov) ov.remove(); }; document.body.appendChild(ov); }
+  const rot='font-size:11px;font-weight:700;color:#737373;letter-spacing:.05em;margin:14px 0 7px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:460px;width:100%;padding:20px;max-height:92vh;overflow:auto;">'+
+    '<div style="font-size:18px;font-weight:800;">🎨 '+(M.cod?'Cor do produto':'Cores por classe')+'</div>'+
+    (M.cod?('<div style="font-size:13px;color:#525252;margin-top:4px;">'+esc(M.cod)+' · <b>'+esc(M.nome)+'</b></div>'):'')+
+    '<div style="'+rot+'">'+(M.cod?'CLASSE DESTE PRODUTO':'CLASSE')+'</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;">'+C.lista.map(c=>'<button onclick="p3ClsPor(\''+escapeJsStr(c.id)+'\')" style="display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:99px;font:inherit;font-size:13px;font-weight:650;cursor:pointer;background:'+(c.id===at.id?'#141414':'#fff')+';color:'+(c.id===at.id?'#fff':'#141414')+';border:1px solid '+(c.id===at.id?'#141414':'#d4d4d4')+';"><span style="width:14px;height:14px;border-radius:4px;background:'+c.cor+';border:1px solid rgba(0,0,0,.25);"></span>'+esc(c.nome)+'</button>').join('')+
+      '<button onclick="p3ClsNova()" style="padding:7px 11px;border-radius:99px;font:inherit;font-size:13px;font-weight:650;cursor:pointer;background:#fff;border:1px dashed #a3a3a3;color:#525252;">+ Nova classe</button></div>'+
+    '<div style="'+rot+'">COR DA CLASSE “'+esc(at.nome).toUpperCase()+'” (vale para todos os produtos dela)</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;">'+P3_CLS_CORES.map(cor=>'<button onclick="p3ClsCor(\''+cor+'\')" aria-label="Cor '+cor+'" style="width:30px;height:30px;border-radius:9px;cursor:pointer;background:'+cor+';border:3px solid '+(String(at.cor).toLowerCase()===cor?'#141414':'#e5e5e5')+';"></button>').join('')+
+      '<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#525252;margin-left:4px;">outra <input type="color" value="'+esc(at.cor)+'" onchange="p3ClsCor(this.value)" style="width:36px;height:30px;padding:0;border:1px solid #d4d4d4;border-radius:8px;background:#fff;"></label></div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px;"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="p3ClsRenomear()">Renomear classe</button>'+
+      (P3_CLS_PADRAO.some(c=>c[0]===at.id)?'':'<button class="btn btn-secondary" style="flex:1;margin:0;color:#b91c1c;" onclick="p3ClsExcluir()">Excluir classe</button>')+
+      '<button class="btn btn-primary" style="flex:1;margin:0;" onclick="document.getElementById(\'p3-cls\').remove()">Pronto</button></div></div>';
+}
+function _p3ClsMudou(){ _p3Gravar(); _p3Montar(); _p3Painel(); _p3ClsRender(); }
+function p3ClsPor(id){ const C=_p3Cls(); _p3ClsM.cls=id; if(_p3ClsM.cod){ C.prod[_laCodN(_p3ClsM.cod)]=id; _p3ClsMudou(); } else _p3ClsRender(); }
+function p3ClsCor(cor){ const c=_p3Cls().lista.find(x=>x.id===_p3ClsM.cls); if(!c) return; c.cor=cor; _p3ClsMudou(); }
+function p3ClsNova(){ const nome=(prompt('Nome da nova classe:\n\n(Ex.: Congelados, Linha fit, Mini salgados)','')||'').trim(); if(!nome) return; const C=_p3Cls();
+  const usadas=C.lista.map(c=>String(c.cor).toLowerCase()), cor=P3_CLS_CORES.find(x=>!usadas.includes(x))||'#64748b', id='c'+Date.now().toString(36);
+  C.lista.push({id, nome, cor}); _p3ClsM.cls=id; if(_p3ClsM.cod) C.prod[_laCodN(_p3ClsM.cod)]=id; _p3ClsMudou(); }
+function p3ClsRenomear(){ const c=_p3Cls().lista.find(x=>x.id===_p3ClsM.cls); if(!c) return; const nome=(prompt('Novo nome da classe:',c.nome)||'').trim(); if(!nome) return; c.nome=nome; _p3ClsMudou(); }
+function p3ClsExcluir(){ const C=_p3Cls(), c=C.lista.find(x=>x.id===_p3ClsM.cls); if(!c) return; if(!confirm('Excluir a classe “'+c.nome+'”?\n\nOs produtos dela voltam para a classe sugerida pelo nome.')) return;
+  C.lista=C.lista.filter(x=>x!==c); Object.keys(C.prod).forEach(k=>{ if(C.prod[k]===c.id) delete C.prod[k]; }); _p3ClsM.cls=_p3ClsM.cod?_p3ClsDe(_p3ClsM.cod,_p3ClsM.nome,_p3ClsM.tipo).id:C.lista[0].id; _p3ClsMudou(); }
+Object.assign(window,{p3ClsAbrir,p3ClsPor,p3ClsCor,p3ClsNova,p3ClsRenomear,p3ClsExcluir});
+/* o nome do produto escrito em cima da pilha, sempre cabendo dentro dela (não invade a pilha do lado) */
+function _p3Tampa(nome, sub, W, D, cor, bate){
+  const THREE=window.THREE, ppm=Math.min(360, 1500/Math.max(W,D)), cw=Math.max(48,Math.round(W*ppm)), ch=Math.max(32,Math.round(D*ppm));
+  const cv=document.createElement('canvas'); cv.width=cw; cv.height=ch; const g=cv.getContext('2d'), k=new THREE.Color(cor), claro=(0.299*k.r+0.587*k.g+0.114*k.b)>0.6;
+  g.textAlign='center'; g.textBaseline='middle'; const m=Math.min(cw,ch)*0.07, larg=cw-2*m, alt=ch-2*m, pal=String(nome||'').split(/\s+/).filter(Boolean);
+  const fam='px Inter,system-ui,Arial'; let ok=null;
+  for(let f=Math.min(ppm*0.15, alt*0.5); f>=5; f*=0.9){ g.font='700 '+f+fam; const linhas=[]; let l='', cabe=true;
+    pal.forEach(p=>{ const t=l?l+' '+p:p; if(g.measureText(t).width<=larg) l=t; else { if(l) linhas.push(l); l=p; if(g.measureText(p).width>larg) cabe=false; } }); if(l) linhas.push(l);
+    const fs=f*0.82; if(cabe && linhas.length*f*1.12+(sub?fs*1.3:0)<=alt){ ok={f,fs,linhas}; break; } }
+  if(!ok){ const f=Math.max(5,Math.min(alt*(sub?0.4:0.8), ppm*0.1)); g.font='700 '+f+fam; let t=String(nome||''); while(t.length>2 && g.measureText(t+'…').width>larg) t=t.slice(0,-1); ok={f, fs:f*0.82, linhas:[t.length<String(nome||'').length?t+'…':t]}; }
+  const total=ok.linhas.length*ok.f*1.12+(sub?ok.fs*1.3:0); let y=ch/2-total/2+ok.f*0.56;
+  g.fillStyle=claro?'#171717':'#ffffff'; g.font='700 '+ok.f+fam; ok.linhas.forEach(t=>{ g.fillText(t,cw/2,y); y+=ok.f*1.12; });
+  if(sub){ g.globalAlpha=.85; g.font='600 '+ok.fs+fam; g.fillText(sub,cw/2,y+ok.fs*0.1,larg); g.globalAlpha=1; }
+  if(bate){ const e=Math.max(4,ppm*0.035); g.strokeStyle='#dc2626'; g.lineWidth=e; g.setLineDash([e*2.2,e*1.4]); g.strokeRect(e/2,e/2,cw-e,ch-e); }   // pilha batendo em outra ou na parede: contorno vermelho tracejado, sem trocar a cor da classe
+  const tx=new THREE.CanvasTexture(cv); tx.anisotropy=4; const pl=new THREE.Mesh(new THREE.PlaneGeometry(W,D), new THREE.MeshBasicMaterial({map:tx, transparent:true, depthWrite:false}));
+  pl.rotation.x=-Math.PI/2; pl.renderOrder=5; return pl;
+}
+function p3EstVerCam(base){ _p3Est.cam=base||''; _p3Est.busca='';
+  const c=_p3Cen(), r=base&&c?_p3Regioes(c).find(x=>x.base===base):null, T=_p3.three;
+  if(r && T){ let x1=1e9,x2=-1e9,z1=1e9,z2=-1e9; r.rects.forEach(q=>{ x1=Math.min(x1,q.x1); x2=Math.max(x2,q.x2); z1=Math.min(z1,q.z1); z2=Math.max(z2,q.z2); }); T.alvo.x=(x1+x2)/2; T.alvo.z=(z1+z2)/2; T.dist=Math.max(8,Math.max(x2-x1,z2-z1)*1.7); _p3Camera(); }
+  _p3Painel(); const p=document.getElementById('p3-painel'); if(p) p.scrollTop=0; }
+window.p3EstVerCam=p3EstVerCam;
+function p3EstAbrir(v){ if(_p3.setor && v!==false) return; if(v===false) _p3Est.cam=''; _p3.modoEst=(v===undefined?!_p3.modoEst:!!v); _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3EstFiltro(campo,v){ _p3Est[campo]=v; if(campo==='busca'){ const l=document.getElementById('p3-est-lista'); if(l) l.innerHTML=_p3EstLista(); } else _p3Painel(); }
+function p3EstPpc(cod,v){ const n=parseInt(v); _p3.ppc=_p3.ppc||{}; if(n>0) _p3.ppc[_laCodN(cod)]=n; else delete _p3.ppc[_laCodN(cod)]; _p3Gravar(); _p3Montar(); _p3Painel(); }
+function p3EstAlt(base,v){ const c=_p3Cen(), n=parseInt(v); if(!c) return; if(!_p3Pode()){ _p3Painel(); return; } if(!(n>0)){ _p3Painel(); return; } c.alt=c.alt||{}; c.alt[base]=n; _p3Mudou(); _p3Montar(); _p3Painel(); }
+function p3EstProf(v){ const c=_p3Cen(), o=c&&c.objs.find(x=>x.id===_p3.sel); if(!o||!o.prod) return; if(!_p3Pode()){ _p3Painel(); return; } const n=parseInt(v); if(!(n>0)) return; o.prof=n; _p3Mudou(); _p3Montar(); _p3Painel(); }
+function _p3EstCaber(c, o, q){ const M=0.12, maxCols=Math.max(1,Math.floor((q.x2-q.x1-2*M)/P3_CX.l+0.001)); _p3EstRecalc(c); const precisa=Math.ceil((o.pil||1)/maxCols); if(precisa>(parseInt(o.prof)||2)){ o.prof=precisa; _p3EstRecalc(c); } }
+/* põe (ou tira) um produto numa câmara; o bloco novo entra no primeiro espaço livre */
+function p3EstCam(cod, base){
+  const c=_p3Cen(); if(!c) return; if(!_p3Pode()){ _p3Painel(); return; }
+  const k=_laCodN(cod), ja=c.objs.find(o=>o.prod && _laCodN(o.prod)===k);
+  if(!base){ if(ja){ c.objs=c.objs.filter(o=>o!==ja); _p3Selecionar([]); _p3Mudou(); } _p3Montar(); _p3Painel(); return; }
+  const p=_p3EstProdutos().find(x=>x.k===k); if(!p) return;
+  const reg=_p3Regioes(c).find(r=>r.base===base); if(!reg) return;
+  const o=ja||{id:'e'+Date.now().toString(36)+Math.floor(Math.random()*99), prod:p.cod, pnome:p.nome, tipo:p.tipo, prof:2, rot:0, cor:p.tipo==='pao'?'#f6c66a':'#7fb2e5', x:0, z:0, w:0.6, d:0.4, h:0.3};
+  if(!ja) c.objs.push(o);
+  const q=reg.rects.slice().sort((a,b)=>(b.x2-b.x1)*(b.z2-b.z1)-(a.x2-a.x1)*(a.z2-a.z1))[0];
+  o.x=(q.x1+q.x2)/2; o.z=(q.z1+q.z2)/2; o.cam=base; o.rot=0; _p3EstCaber(c,o,q);
+  // procura o primeiro lugar livre, linha por linha, a partir do canto
+  const M=0.12, outros=c.objs.filter(x=>x!==o).map(_p3Caixa).concat(_p3Trechos(c)); let achou=false;
+  for(let z=q.z1+M+o.d/2; z<=q.z2-M-o.d/2+0.001 && !achou; z+=0.2) for(let x=q.x1+M+o.w/2; x<=q.x2-M-o.w/2+0.001; x+=0.2){
+    const A={x1:x-o.w/2,x2:x+o.w/2,z1:z-o.d/2,z2:z+o.d/2};
+    if(!outros.some(B=>Math.min(A.x2,B.x2)-Math.max(A.x1,B.x1)>0.01 && Math.min(A.z2,B.z2)-Math.max(A.z1,B.z1)>0.01)){ o.x=Math.round(x*100)/100; o.z=Math.round(z*100)/100; achou=true; break; } }
+  _p3Selecionar([o.id]); _p3Mudou(); _p3Montar(); _p3Painel();
+  if(!achou){ _p3.status='⚠ Não achei espaço livre nessa câmara: o bloco ficou no meio, em vermelho.'; _p3Status(); }
+}
+/* arruma sozinho os blocos de uma câmara: fileiras encostadas duas a duas, com corredor entre elas */
+function p3EstArrumar(base){
+  const c=_p3Cen(); if(!c) return; if(!_p3Pode()) return;
+  _p3EstRecalc(c);
+  const reg=_p3Regioes(c).find(r=>r.base===base); if(!reg) return;
+  const bl=c.objs.filter(o=>o.prod && o.cam===base).sort((a,b)=>String(a.tipo).localeCompare(String(b.tipo))||String(a.pnome).localeCompare(String(b.pnome),'pt-BR'));
+  if(!bl.length){ alert('Nenhum produto nesta câmara ainda.'); return; }
+  const q=reg.rects.slice().sort((a,b)=>(b.x2-b.x1)*(b.z2-b.z1)-(a.x2-a.x1)*(a.z2-a.z1))[0], M=0.12, cor=_p3.passMin||1.2;
+  let x=q.x1+M, z=q.z1+M, altF=0, fila=0, fora=0;
+  bl.forEach(o=>{ o.rot=0; o.prof=2; });
+  bl.forEach(o=>{ _p3EstCaber(c,o,q);
+    if(x+o.w>q.x2-M+0.001 && x>q.x1+M+0.001){ z+=altF+((fila%2===0)?cor:0); fila++; x=q.x1+M; altF=0; }       // fileira nova: corredor depois da 1ª, da 3ª, da 5ª…
+    o.x=Math.round((x+o.w/2)*100)/100; o.z=Math.round((z+o.d/2)*100)/100; x+=o.w; altF=Math.max(altF,o.d);
+    if(o.z+o.d/2>q.z2-M+0.001 || o.x+o.w/2>q.x2-M+0.001) fora++; });
+  _p3Selecionar([]); _p3Mudou(); _p3Montar(); _p3Painel();
+  if(fora) alert('⚠ Não coube tudo em “'+reg.nome+'”.\n\n'+fora+' produto(s) ficaram para fora da câmara (em vermelho na planta). Aumente a altura das pilhas, passe produtos para outra câmara ou diminua a passagem mínima.');
+}
+Object.assign(window,{p3EstAbrir,p3EstFiltro,p3EstPpc,p3EstAlt,p3EstProf,p3EstCam,p3EstArrumar});
+function _p3EstLista(){
+  const c=_p3Cen(), esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const regs=_p3Regioes(c), q=_normNome(_p3Est.busca||'').trim();
+  const naCam=p=>c.objs.some(o=>o.prod&&_laCodN(o.prod)===p.k&&o.cam===_p3Est.cam);
+  const lista=_p3EstProdutos().filter(p=>(_p3Est.tipo==='todos'||p.tipo===_p3Est.tipo) && (!_p3Est.soEst||p.est>0||c.objs.some(o=>o.prod&&_laCodN(o.prod)===p.k)) && (!q||_normNome(p.nome+' '+p.cod).includes(q)));
+  if(_p3Est.cam) lista.sort((a,b)=>(naCam(b)?1:0)-(naCam(a)?1:0));                    // os que já estão nesta câmara, em cima
+  if(!lista.length) return '<div style="font-size:12.5px;color:var(--sk-sub);padding:14px 0;">Nenhum produto'+(_p3Est.soEst?' com estoque':'')+' nesse filtro.'+(Object.keys(_p3.estq||{}).length?'':' <b>Ainda não há estoque importado.</b> Use “📥 Importar estoque”.')+'</div>';
+  return lista.slice(0,200).map(p=>{ const o=c.objs.find(x=>x.prod&&_laCodN(x.prod)===p.k), ppc=Number((_p3.ppc||{})[p.k])||0, cx=ppc?Math.ceil(p.est/ppc):0;
+    if(_p3Est.cam){ const aqui=!!(o&&o.cam===_p3Est.cam), outra=(o&&!aqui)?(regs.find(r=>r.base===o.cam)||{}).nome:'';
+      return '<label style="display:flex;gap:9px;align-items:center;padding:8px 0;border-top:1px solid var(--sk-linha);cursor:pointer;'+(aqui?'background:#f0fdf4;':'')+'"><input type="checkbox" '+(aqui?'checked':'')+' onchange="p3EstCam(\''+escapeJsStr(p.cod)+'\',this.checked?\''+escapeJsStr(_p3Est.cam)+'\':\'\')" style="width:20px;height:20px;flex:0 0 20px;">'+
+        '<span style="flex:1;min-width:0;"><b style="display:block;font-size:12.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+esc(p.nome)+'">'+(p.tipo==='pao'?'🍞 ':'🥐 ')+esc(p.nome)+'</b><span style="font-size:11.5px;color:var(--sk-sub);">'+esc(p.cod)+' · '+p.est.toLocaleString('pt-BR')+' pct'+(ppc?(' · <b style="color:var(--sk-tx);">'+cx+' cx</b>'):'')+(outra?(' · <span style="color:#b45309;">hoje em '+esc(outra)+'</span>'):'')+'</span></span>'+
+        '<button type="button" title="Cor / classe: '+esc(_p3ClsDe(p.cod,p.nome,p.tipo).nome)+'" aria-label="Mudar a cor de '+esc(p.nome)+'" onclick="event.preventDefault();event.stopPropagation();p3ClsAbrir(\''+escapeJsStr(p.cod)+'\')" style="width:26px;height:26px;flex:0 0 26px;border-radius:8px;cursor:pointer;padding:0;border:2px solid rgba(0,0,0,.18);background:'+_p3ClsDe(p.cod,p.nome,p.tipo).cor+';"></button>'+
+        '<input class="pt-ctl" type="number" min="1" step="1" value="'+(ppc||'')+'" placeholder="pct/cx" title="Pacotes por caixa" aria-label="Pacotes por caixa de '+esc(p.nome)+'" onclick="event.stopPropagation()" onchange="p3EstPpc(\''+escapeJsStr(p.cod)+'\',this.value)" style="width:84px;flex:0 0 84px;padding:5px 6px;font-size:12.5px;'+(ppc?'':'border-color:#f59e0b!important;')+'"></label>'; }
+    return '<div style="padding:8px 0;border-top:1px solid var(--sk-linha);"><div style="display:flex;gap:6px;align-items:baseline;font-size:12.5px;"><span style="color:var(--sk-mut);flex:0 0 auto;">'+esc(p.cod)+'</span><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;" title="'+esc(p.nome)+'">'+(p.tipo==='pao'?'🍞 ':'🥐 ')+esc(p.nome)+'</b></div>'+
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:5px;font-size:11.5px;color:var(--sk-sub);"><span style="flex:0 0 62px;"><b style="color:var(--sk-tx);font-size:13px;">'+p.est.toLocaleString('pt-BR')+'</b> pct</span>'+
+        '<button type="button" title="Cor / classe: '+esc(_p3ClsDe(p.cod,p.nome,p.tipo).nome)+'" aria-label="Mudar a cor de '+esc(p.nome)+'" onclick="event.preventDefault();event.stopPropagation();p3ClsAbrir(\''+escapeJsStr(p.cod)+'\')" style="width:26px;height:26px;flex:0 0 26px;border-radius:8px;cursor:pointer;padding:0;border:2px solid rgba(0,0,0,.18);background:'+_p3ClsDe(p.cod,p.nome,p.tipo).cor+';"></button>'+
+        '<input class="pt-ctl" type="number" min="1" step="1" value="'+(ppc||'')+'" placeholder="pct/cx" title="Pacotes por caixa" aria-label="Pacotes por caixa de '+esc(p.nome)+'" onchange="p3EstPpc(\''+escapeJsStr(p.cod)+'\',this.value)" style="width:66px;padding:5px 6px;'+(ppc?'':'border-color:#f59e0b!important;')+'">'+
+        '<span style="flex:0 0 52px;text-align:right;">'+(ppc?('<b style="color:var(--sk-tx);font-size:13px;">'+cx+'</b> cx'):'—')+'</span>'+
+        '<select class="pt-ctl" aria-label="Câmara de '+esc(p.nome)+'" onchange="p3EstCam(\''+escapeJsStr(p.cod)+'\',this.value)" style="flex:1;min-width:0;padding:5px 6px;'+(o?'border-color:#16a34a!important;':'')+'"><option value="">— sem câmara —</option>'+regs.map(r=>'<option value="'+esc(r.base)+'"'+(o&&o.cam===r.base?' selected':'')+'>'+esc(r.nome)+'</option>').join('')+'</select></div></div>'; }).join('')+
+    (lista.length>200?'<div style="font-size:11.5px;color:var(--sk-mut);padding:8px 0;">Mostrando 200 de '+lista.length+'. Use a busca.</div>':'');
+}
+function _p3EstSel(o, c){
+  const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  return '<div style="border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:11px 12px;margin-top:10px;font-size:12.5px;line-height:1.55;"><b>'+esc(o.pnome||o.prod)+'</b><br>'+
+    (o.est||0).toLocaleString('pt-BR')+' pacotes → <b>'+(o.cx||0)+' caixas</b> em <b>'+(o.pil||0)+' pilha(s)</b><br>Ocupa '+String(o.w).replace('.',',')+' × '+String(o.d).replace('.',',')+' m no chão'+
+    '<label style="display:flex;align-items:center;gap:8px;margin-top:8px;">Pilhas de profundidade<input class="pt-ctl" type="number" min="1" step="1" value="'+(parseInt(o.prof)||2)+'" onchange="p3EstProf(this.value)" style="width:70px;margin-left:auto;"></label>'+
+    '<div style="display:flex;gap:6px;margin-top:8px;"><button class="pt-btn" style="flex:1;" onclick="p3Girar()">↻ Girar 90°</button><button class="pt-btn" style="flex:1;color:var(--sk-pe);" onclick="p3EstCam(\''+escapeJsStr(o.prod)+'\',\'\')">Tirar da câmara</button></div></div>';
+}
+function _p3EstPainel(){
+  const c=_p3Cen(), esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  _p3EstRecalc(c);
+  const rot='font-size:11px;font-weight:800;color:var(--sk-mut);letter-spacing:.05em;margin:16px 0 7px;';
+  const regs=_p3Regioes(c), bl=c.objs.filter(o=>o.prod), prods=_p3EstProdutos();
+  const semCam=prods.filter(p=>p.est>0 && !bl.some(o=>_laCodN(o.prod)===p.k)).length, semPpc=prods.filter(p=>p.est>0 && !((_p3.ppc||{})[p.k]>0)).length;
+  const sel=c.objs.find(x=>x.id===_p3.sel && x.prod && _p3.sels.length===1);
+  let h='<div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;font-size:16px;font-weight:800;">📦 Estoque nas câmaras</div><button class="pt-btn" onclick="p3EstAbrir(false)">‹ Layout</button></div>'+
+    '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:5px;line-height:1.5;">Cenário: <b>'+esc(c.nome)+'</b>'+(c.travado?' 🔒':'')+' · caixa de 60 × 40 cm</div>'+
+    '<div style="display:flex;align-items:center;gap:8px;margin-top:9px;"><button class="pt-btn pri" onclick="p3EstImportar()">📥 Importar estoque</button><span style="font-size:11.5px;color:var(--sk-sub);line-height:1.4;">'+(Object.keys(_p3.estq||{}).length?(Object.keys(_p3.estq).length+' produto(s) · importado em '+esc(String(_p3.estqEm||'').slice(0,16))):'nenhum estoque importado ainda')+'</span></div>'+
+    (c.travado?'<div id="p3-trava" style="margin-top:10px;border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:10px 12px;font-size:12.5px;">🔒 Este é o original. <button class="pt-btn pri" style="width:100%;margin-top:8px;" onclick="p3CenNovo()">＋ Criar uma cópia para organizar</button></div>':'')+
+    (sel?_p3EstSel(sel,c):'')+
+    ((semCam||semPpc)?'<div style="margin-top:10px;font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 11px;line-height:1.5;">'+(semCam?('<b>'+semCam+'</b> produto(s) com estoque ainda sem câmara.'):'')+(semCam&&semPpc?'<br>':'')+(semPpc?('<b>'+semPpc+'</b> sem “pacotes por caixa”.'):'')+'</div>':'')+
+    (_p3Est.cam?('<button class="pt-btn" style="width:100%;margin-top:12px;" onclick="p3EstVerCam(\'\')">‹ Todas as câmaras</button><div style="'+rot+'">CÂMARA ABERTA</div>'):('<div style="'+rot+'">CÂMARAS</div>'))+
+    regs.filter(r=>!_p3Est.cam||r.base===_p3Est.cam).map(r=>{ const meus=bl.filter(o=>o.cam===r.base), area=meus.reduce((t,o)=>t+o.w*o.d,0), cx=meus.reduce((t,o)=>t+(o.cx||0),0), pct=r.area?area/r.area*100:0, cor=pct>70?'#dc2626':(pct>45?'#f59e0b':'#16a34a');
+      return '<div style="border:1px solid '+(_p3Est.cam===r.base?'#141414':'var(--sk-bd)')+';border-radius:12px;padding:9px 11px;margin-bottom:7px;"><div style="display:flex;align-items:center;gap:8px;"><b style="flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(r.nome)+'</b>'+
+        (_p3Est.cam?'':'<button class="pt-btn pri" style="height:30px;padding:0 11px;font-size:12px;" onclick="p3EstVerCam(\''+escapeJsStr(r.base)+'\')">Abrir ›</button>')+
+        '<label style="font-size:11px;color:var(--sk-sub);display:flex;align-items:center;gap:5px;">altura<input class="pt-ctl" type="number" min="1" max="20" step="1" value="'+_p3Alt(c,r.base)+'" aria-label="Altura das pilhas em '+esc(r.nome)+', em caixas" onchange="p3EstAlt(\''+escapeJsStr(r.base)+'\',this.value)" style="width:56px;padding:5px 6px;">cx</label></div>'+
+        '<div style="height:7px;border-radius:99px;background:#eeeeeb;overflow:hidden;margin-top:7px;"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:'+cor+';border-radius:99px;"></div></div>'+
+        '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11.5px;color:var(--sk-sub);"><span style="flex:1;"><b style="color:'+cor+';">'+pct.toFixed(0)+'% do piso</b> · '+area.toFixed(1).replace('.',',')+' de '+r.area.toFixed(1).replace('.',',')+' m² · '+meus.length+' produto(s) · '+cx+' cx</span>'+
+        (meus.length?'<button class="pt-btn" style="height:28px;padding:0 9px;font-size:11.5px;" onclick="p3EstArrumar(\''+escapeJsStr(r.base)+'\')">Arrumar</button>':'')+'</div></div>'; }).join('')+
+    '<div style="'+rot+'">CORES POR CLASSE <span style="font-weight:500;letter-spacing:0;">· toque para mudar</span></div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:5px;">'+_p3Cls().lista.map(k=>{ const n=prods.filter(p=>p.est>0 && _p3ClsDe(p.cod,p.nome,p.tipo)===k).length;
+      return '<button onclick="p3ClsAbrir(\'\',\''+escapeJsStr(k.id)+'\')" style="display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:99px;border:1px solid var(--sk-bd);background:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;"><span style="width:13px;height:13px;border-radius:4px;background:'+k.cor+';border:1px solid rgba(0,0,0,.25);"></span>'+esc(k.nome)+' <span style="color:var(--sk-mut);font-weight:500;">'+n+'</span></button>'; }).join('')+'</div>'+
+    '<div style="'+rot+'">'+(_p3Est.cam?'MARQUE OS PRODUTOS QUE FICAM NESTA CÂMARA':'PRODUTOS')+'</div>'+
+    '<div class="pt-seg" style="display:flex;">'+[['todos','Todos'],['pao','🍞 Pães'],['salgado','🥐 Salgados']].map(([k,t])=>'<button style="flex:1;" class="'+(_p3Est.tipo===k?'on':'')+'" onclick="p3EstFiltro(\'tipo\',\''+k+'\')">'+t+'</button>').join('')+'</div>'+
+    '<input class="pt-ctl" type="search" placeholder="Buscar produto ou código" value="'+esc(_p3Est.busca)+'" oninput="p3EstFiltro(\'busca\',this.value)" style="width:100%;margin-top:7px;">'+
+    '<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--sk-sub);margin:8px 0 2px;"><input type="checkbox" '+(_p3Est.soEst?'checked':'')+' onchange="p3EstFiltro(\'soEst\',this.checked)" style="width:17px;height:17px;">Só produtos com estoque</label>'+
+    (_p3Est.cam?'':'<div style="font-size:10.5px;color:var(--sk-mut);display:flex;gap:6px;margin-top:6px;"><span style="flex:0 0 62px;">estoque</span><span style="flex:0 0 26px;">cor</span><span style="width:66px;">pct por caixa</span><span style="flex:0 0 52px;text-align:right;">caixas</span><span style="flex:1;">onde fica</span></div>')+
+    '<div id="p3-est-lista">'+_p3EstLista()+'</div>'+
+    '<div style="font-size:11px;color:var(--sk-mut);line-height:1.5;margin-top:14px;">Caixas = estoque ÷ pacotes por caixa, arredondando para cima. Pilhas = caixas ÷ altura da câmara. Cada pilha ocupa 60 × 40 cm. “% do piso” é só o chão debaixo das pilhas: corredores e folgas não entram, então acima de uns 50% a câmara já está apertada.</div>';
+  return h;
+}
 function _p3Painel(){
   const el=document.getElementById('p3-painel'); if(!el) return;
   if(!_p3.pronto){ el.innerHTML='<div class="pt-vazio">Carregando…</div>'; return; }
+  el.style.flex=_p3.modoEst?'0 0 400px':'0 0 300px'; el.style.maxWidth=_p3.modoEst?'400px':'300px';
+  if(_p3.modoEst && _p3Cen()){ const rol=el.scrollTop; el.innerHTML=_p3EstPainel(); el.scrollTop=rol; return; }
+  _p3EstRecalc(_p3Cen());
   const esc=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   const c=_p3Cen(), varios=_p3.sels.length>1, o=(c&&!varios)?c.objs.find(x=>x.id===_p3.sel):null, porta=c?(c.portas||[]).find(x=>x.id===_p3.selPorta):null, rotu=c?(c.rotulos||[]).find(x=>x.id===_p3.selRot):null, flx=c?(c.fluxos||[]).find(x=>x.id===_p3.selFluxo):null, rot='font-size:11px;font-weight:800;color:var(--sk-mut);letter-spacing:.05em;margin:16px 0 7px;';
   let h='<div style="font-size:11px;font-weight:800;color:var(--sk-mut);letter-spacing:.05em;margin-bottom:7px;">CENÁRIO</div>'+
-    '<select class="pt-ctl" onchange="p3Cenario(this.value)" style="width:100%;">'+_p3.dados.ordem.map(k=>'<option value="'+k+'"'+(k===_p3.cen?' selected':'')+'>'+(_p3.dados.cenarios[k].travado?'🔒 ':'')+esc(_p3.dados.cenarios[k].nome)+'</option>').join('')+'</select>'+
-    '<div style="display:flex;gap:6px;margin-top:7px;"><button class="pt-btn" style="flex:1;" onclick="p3CenNovo()" title="Cria uma cópia deste cenário para testar mudanças">＋ Copiar</button><button class="pt-btn" style="flex:1;" onclick="p3CenRenomear()"'+(c&&c.travado?' disabled':'')+'>Renomear</button><button class="pt-btn" onclick="p3CenApagar()" aria-label="Apagar cenário"'+(c&&c.travado?' disabled':'')+'>🗑</button></div>';
-  if(c && c.travado) h+='<div id="p3-trava" style="margin-top:10px;border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:11px 12px;font-size:12.5px;line-height:1.5;"><b>🔒 Este é o original</b><br>É a planta como você enviou. Não pode ser alterado nem apagado.'+
+    '<select class="pt-ctl" onchange="p3Cenario(this.value)" style="width:100%;">'+_p3Vis().map(k=>'<option value="'+k+'"'+(k===_p3.cen?' selected':'')+'>'+(_p3.dados.cenarios[k].travado?'🔒 ':'')+esc(_p3.dados.cenarios[k].nome)+((!_p3.setor && _p3.dados.cenarios[k].dono)?(' · '+esc(String(NOMES[_p3.dados.cenarios[k].dono]||_p3.dados.cenarios[k].dono).replace(/\s*[^\w\sÀ-ú·-]+\s*$/u,''))):'')+'</option>').join('')+'</select>'+
+    '<div style="display:flex;gap:6px;margin-top:7px;"><button class="pt-btn" style="flex:1;" onclick="p3CenNovo()" title="Cria uma cópia deste cenário para testar mudanças">＋ Copiar</button><button class="pt-btn" style="flex:1;" onclick="p3CenRenomear()"'+(c&&c.travado?' disabled':'')+'>Renomear</button><button class="pt-btn" onclick="p3CenApagar()" aria-label="Apagar cenário"'+(c&&c.travado?' disabled':'')+'>🗑</button></div>'+
+    (_p3.setor?('<div style="font-size:11.5px;color:var(--sk-sub);margin-top:8px;line-height:1.45;">Planta liberada para <b>'+esc(String(NOMES[_p3.setor.setor]||_p3.setor.setor))+'</b>. Aqui aparecem o original e os layouts criados por este setor.</div>')
+      :(window.adminMode===true&&c?('<button class="pt-btn" style="width:100%;margin-top:7px;" onclick="p3Liberar()">👥 Liberar para setor'+(()=>{ const n=Object.keys(DESTINOS).filter(k=>k!=='admin' && (_acxCfg[k]||[]).includes(P3_LIB[c.pl||'adm'])).length; return n?(' · '+n+' liberado(s)'):''; })()+'</button>'+
+        (c.dono?('<div style="font-size:11.5px;color:var(--sk-sub);margin-top:8px;">Layout criado pelo setor <b>'+esc(String(NOMES[c.dono]||c.dono))+'</b>.</div>'):'')):''));
+  if(c && c.travado) h+='<div id="p3-trava" style="margin-top:10px;border:1px solid #fcd9a0;background:var(--sk-ouro-bg);border-radius:12px;padding:11px 12px;font-size:12.5px;line-height:1.5;"><b>🔒 Este é o original</b><br>'+(c.pl==='cam'?'São as câmaras frias da produção, como na planta que você enviou.':'É a planta como você enviou.')+' Não pode ser alterado nem apagado.'+
     '<button class="pt-btn pri" style="width:100%;margin-top:9px;" onclick="p3CenNovo()">＋ Criar uma cópia para modificar</button></div>';
   if(_p3.ferr==='fluxo'){
     const np=(_p3.fluxoTmp||[]).length/2;
@@ -10563,6 +10868,8 @@ function _p3Painel(){
         '<label style="flex:1;font-size:11px;color:var(--sk-sub);">Posição '+(porta.h?'X':'Y')+' (m)<input class="pt-ctl" type="number" step="0.05" value="'+(porta.h?porta.x:porta.z)+'" onchange="p3PortaProp(\'pos\',this.value)" style="width:100%;margin-top:3px;"></label></div>'+
       '<div style="font-size:11.5px;color:var(--sk-sub);margin-top:6px;">As setas do teclado deslizam a porta pela parede.</div>'+
       '<div style="display:flex;gap:6px;margin-top:10px;"><button class="pt-btn" style="flex:1;" onclick="p3PortaVirar()">⇄ Virar a abertura</button><button class="pt-btn" style="flex:1;color:var(--sk-pe);" onclick="p3PortaExcluir()">🗑 Tirar a porta</button></div>';
+  } else if(o && o.prod){
+    h+='<div style="'+rot+'">PRODUTO NA CÂMARA</div>'+_p3EstSel(o,c)+'<button class="pt-btn" style="width:100%;margin-top:8px;" onclick="p3EstAbrir(true)">📦 Abrir o estoque nas câmaras</button>';
   } else if(o){
     const num=(rotulo,campo,passo)=>'<label style="flex:1;font-size:11px;color:var(--sk-sub);">'+rotulo+'<input class="pt-ctl" type="number" step="'+(passo||0.05)+'" min="0.05" value="'+o[campo]+'" onchange="p3Prop(\''+campo+'\',this.value)" style="width:100%;margin-top:3px;"></label>';
     h+='<div style="'+rot+'">OBJETO SELECIONADO</div>'+
@@ -10605,7 +10912,7 @@ function _p3Painel(){
     '<div style="'+rot+'">NESTE CENÁRIO · '+(c?c.objs.length:0)+' objeto(s) · '+(c?(c.portas||[]).length:0)+' porta(s) nova(s)</div>'+
     (c&&c.objs.length?c.objs.slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true})).map(x=>'<button onclick="p3Sel(\''+x.id+'\',true,event)" style="display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:none;background:'+(_p3.sels.includes(x.id)?'var(--sk-ouro-bg)':'none')+';border-radius:8px;padding:6px 6px;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--sk-tx);">'+
         '<i style="width:12px;height:12px;border-radius:4px;background:'+x.cor+';border:1px solid #d4d4d4;flex:0 0 12px;"></i><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(x.nome)+'</span><span style="color:var(--sk-mut);font-size:11px;">'+x.w+'×'+x.d+'</span></button>').join(''):'<div style="font-size:12.5px;color:var(--sk-sub);">Nenhum objeto ainda.</div>')+
-    '<div style="font-size:11px;color:var(--sk-mut);line-height:1.5;margin-top:16px;">Medidas em metros. A planta tem cerca de 17,2 × 12,2 m, calculada pelas áreas do desenho — confira uma medida real antes de decidir por centímetros.</div>';
+    '<div style="font-size:11px;color:var(--sk-mut);line-height:1.5;margin-top:16px;">Medidas em metros, calculadas pelas áreas escritas no desenho'+(c?(' (esta planta tem cerca de '+_p3Caixao(c).w.toFixed(1).replace('.',',')+' × '+_p3Caixao(c).d.toFixed(1).replace('.',',')+' m)'):'')+'. Meça um trecho real e use “Calibrar” antes de decidir por centímetros.</div>';
   el.innerHTML=h;
 }
 function _p3CatHtml(q){
@@ -10698,7 +11005,7 @@ function _p3Calibrar(a, b){
   if(!confirm('Calibrar o cenário “'+c.nome+'”?\n\nA planta fica '+(k>1?'':'−')+String(Math.abs((k-1)*100).toFixed(1)).replace('.',',')+'% '+(k>1?'maior':'menor')+'.\n\n• Paredes, posições, nomes e fluxos acompanham.\n• O tamanho das máquinas e a largura das portas NÃO mudam (são medidas reais).\n\nDá para desfazer com Ctrl+Z.')) return;
   _p3Escalar(c, k);
   const tambem=confirm('Aplicar a mesma correção ao ORIGINAL?\n\nAssim as próximas cópias já nascem na escala certa. Os outros cenários que você já criou não mudam.');
-  if(tambem) { _p3.escOrig=Math.round((_p3.escOrig||1)*k*10000)/10000; const base=_p3Base().cenarios.original; _p3Escalar(base,_p3.escOrig); _p3.dados.cenarios.original=base; }
+  if(tambem) { const P=_p3Pl(c); _p3[P.esc]=Math.round((_p3[P.esc]||1)*k*10000)/10000; const base=_p3Base().cenarios[P.orig]; _p3Escalar(base,_p3[P.esc]); _p3.dados.cenarios[P.orig]=base; }
   _p3.medida=null; _p3.ferr=''; _p3Mudou(); _p3Barra(); _p3Painel(); _p3Montar(); p3Centralizar();
 }
 /* o retângulo (visto de cima) de um objeto, já com o giro */
@@ -10770,6 +11077,8 @@ function p3FluxoCorNova(c){ _p3.fluxoCor=c; _p3Painel(); _p3Montar(); }
 function p3FluxoCancelar(){ _p3.ferr=''; _p3.fluxoTmp=null; _p3Barra(); _p3Painel(); _p3Montar(); }
 function p3FluxoConcluir(){ _p3FluxoConcluir(); }
 Object.assign(window,{p3FluxoCorNova,p3FluxoCancelar,p3FluxoConcluir});
+function p3Portas(){ _p3.portasFechadas=!_p3.portasFechadas; _p3Barra(); _p3Montar(); }
+window.p3Portas=p3Portas;
 function p3VerFluxo(){ _p3.verFluxo=!_p3.verFluxo; _p3Barra(); _p3Montar(); }
 function p3FluxoSel(id){ _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; _p3.selFluxo=(_p3.selFluxo===id?'':id); _p3.verFluxo=true; _p3Barra(); _p3Painel(); _p3Montar(); }
 function _p3FluxoConcluir(){
@@ -10855,20 +11164,20 @@ function p3ParedeLen(v){
   _p3Mudou(); _p3Painel(); _p3Montar();
 }
 Object.assign(window,{p3ParedePonta,p3ParedeLen});
-function p3Vista(v){ _p3.vista=v; const T=_p3.three; if(T){ if(v==='planta'){ T.phi=0.0001; T.theta=0; } else { T.phi=0.95; T.theta=0.6; } } _p3Barra(); _p3Camera(); }
+function p3Vista(v){ _p3.vista=v; const T=_p3.three; if(T){ if(v==='planta'){ T.phi=0.0001; T.theta=0; } else { T.phi=0.95; T.theta=0.6; } } _p3Barra(); _p3Montar(); }
 function p3Paredes(v){ _p3.paredes=v; _p3Barra(); _p3Montar(); }
-function p3Ferr(f){ if(f!=='area' && f!=='medir' && _p3.ferr!==f && !_p3Pode()) return;
+function p3Ferr(f){ if(f==='calibrar' && _p3.setor) return; if(f!=='area' && f!=='medir' && _p3.ferr!==f && !_p3Pode()) return;
   if(f==='medir' || f==='calibrar') _p3.medida=null;
   if(f==='fluxo' && _p3.ferr==='fluxo' && _p3.fluxoTmp && _p3.fluxoTmp.length>=4){ _p3FluxoConcluir(); return; }          // o mesmo botão conclui
   _p3.ferr=(_p3.ferr===f?'':f); _p3.pIni=null; _p3.fluxoTmp=(_p3.ferr==='fluxo')?[]:null;
   if(_p3.ferr==='fluxo'){ _p3.fluxoCor=_p3CorLivre(); _p3.sels=[]; _p3.sel=''; _p3.selParede=-1; _p3.selPorta=''; _p3.selRot=''; _p3.selFluxo=''; } if(_p3.ferr && _p3.vista!=='planta'){ p3Vista('planta'); } _p3Barra(); _p3Painel(); _p3Montar(); }
-function p3Centralizar(){ const T=_p3.three; if(!T) return; T.alvo.x=8.58; T.alvo.z=6.1; T.dist=_p3.vista==='planta'?22:24; _p3Camera(); }
-function p3Cenario(k){ if(!_p3.dados.cenarios[k]) return; _p3.cen=k; _p3.ferr=''; _p3.pIni=null; _p3.status=''; _p3Selecionar([]); _p3Status(); _p3Barra(); _p3Painel(); _p3Montar(); }
-function p3CenNovo(){ const c=_p3Cen(); if(!c) return; const nome=prompt('Nome do novo cenário (cópia de “'+c.nome+'”):', c.travado?(_p3.dados.ordem.length<2?'Layout atual':('Proposta '+(_p3.dados.ordem.length-1))):('Proposta '+(_p3.dados.ordem.length-1))); if(!nome||!nome.trim()) return;
-  const k='c'+Date.now().toString(36); _p3.dados.cenarios[k]={nome:nome.trim(), esc:c.esc||1, objs:JSON.parse(JSON.stringify(c.objs)), portas:JSON.parse(JSON.stringify(c.portas||[])), rotulos:JSON.parse(JSON.stringify(c.rotulos||[])), fluxos:JSON.parse(JSON.stringify(c.fluxos||[])), paredes:c.paredes.map(p=>p.slice())}; _p3.dados.ordem.push(k); _p3.cen=k; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
+function p3Centralizar(){ const T=_p3.three; if(!T) return; const q=_p3Caixao(_p3Cen()), f=Math.max(1,q.w/17.2,q.d/12.2); T.alvo.x=q.cx; T.alvo.z=q.cz; T.dist=(_p3.vista==='planta'?22:24)*f; _p3Camera(); }
+function p3Cenario(k){ if(!_p3.dados.cenarios[k] || !_p3Vis().includes(k)) return; const plAntes=(_p3Cen()||{}).pl; _p3.cen=k; if((_p3Cen()||{}).pl!==plAntes) setTimeout(p3Centralizar,0); _p3.ferr=''; _p3.pIni=null; _p3.status=''; _p3Selecionar([]); _p3Status(); _p3Barra(); _p3Painel(); _p3Montar(); }
+function p3CenNovo(){ const c=_p3Cen(); if(!c) return; const nome=prompt('Nome do novo cenário (cópia de “'+c.nome+'”):', c.travado?(c.pl==='cam'?'Câmaras frias · layout atual':'Layout atual'):('Proposta '+Math.max(1,_p3.dados.ordem.length-2))); if(!nome||!nome.trim()) return;
+  const k='c'+Date.now().toString(36); _p3.dados.cenarios[k]={nome:nome.trim(), pl:c.pl||'adm', esc:c.esc||1, alt:{...(c.alt||{})}, objs:JSON.parse(JSON.stringify(c.objs)), portas:JSON.parse(JSON.stringify(c.portas||[])), rotulos:JSON.parse(JSON.stringify(c.rotulos||[])), fluxos:JSON.parse(JSON.stringify(c.fluxos||[])), paredes:c.paredes.map(p=>p.slice()), ...(_p3.setor?{dono:_p3.setor.setor}:{})}; _p3.dados.ordem.push(k); _p3.cen=k; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
 function p3CenRenomear(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser renomeado.'); return; } const nome=prompt('Nome do cenário:',c.nome); if(!nome||!nome.trim()) return; c.nome=nome.trim(); _p3Mudou(); _p3Painel(); }
 function p3CenApagar(){ const c=_p3Cen(); if(!c) return; if(c.travado){ alert('O original não pode ser apagado.'); return; }
-  if(!confirm('Apagar o cenário “'+c.nome+'”? Os objetos e as paredes dele se perdem.')) return; delete _p3.dados.cenarios[_p3.cen]; _p3.dados.ordem=_p3.dados.ordem.filter(k=>k!==_p3.cen); _p3.cen=_p3.dados.ordem[0]; _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
+  if(!confirm('Apagar o cenário “'+c.nome+'”? Os objetos e as paredes dele se perdem.')) return; delete _p3.dados.cenarios[_p3.cen]; _p3.dados.ordem=_p3.dados.ordem.filter(k=>k!==_p3.cen); _p3.cen=''; _p3CenValido(); _p3Selecionar([]); _p3Mudou(); _p3Painel(); _p3Montar(); }
 function p3Foto(){ const T=_p3.three; if(!T) return; _p3Desenhar(); const a=document.createElement('a'); a.href=T.renderer.domElement.toDataURL('image/png'); a.download='planta-'+((_p3Cen()||{}).nome||'layout').replace(/[^\w]+/g,'-').toLowerCase()+'.png'; document.body.appendChild(a); a.click(); a.remove(); }
 Object.assign(window,{p3Abrir,p3Busca,p3Add,p3Sel,p3Prop,p3Girar,p3Duplicar,p3Excluir,p3ExcluirParede,p3Vista,p3Paredes,p3Ferr,p3Centralizar,p3Cenario,p3CenNovo,p3CenRenomear,p3CenApagar,p3Foto});
 
@@ -10880,7 +11189,7 @@ function _p3Iniciar(){
   area.innerHTML='';
   const renderer=new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1)); renderer.setClearColor(0xe9eef3);
   area.appendChild(renderer.domElement); renderer.domElement.style.cssText='display:block;position:absolute;left:0;top:0;touch-action:none;';   // fora do fluxo: o desenho não empurra o tamanho da área
-  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(45,1,0.1,200);
+  const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(45,1,0.1,1500);
   scene.add(new THREE.AmbientLight(0xffffff,0.72)); const sol=new THREE.DirectionalLight(0xffffff,0.55); sol.position.set(10,22,6); scene.add(sol);
   const grupo=new THREE.Group(); scene.add(grupo);
   const T=_p3.three={THREE, renderer, scene, camera, grupo, alvo:{x:8.58,z:6.1}, theta:0.6, phi:0.95, dist:24, malhas:[], malhasParede:[], ray:new THREE.Raycaster(), chao:new THREE.Plane(new THREE.Vector3(0,1,0),0)};
@@ -10924,7 +11233,7 @@ function _p3Iniciar(){
   });
   el.addEventListener('pointermove',ev=>{
     if(!pts.has(ev.pointerId)) return; const ant=pts.get(ev.pointerId); pts.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
-    if(modo==='pinca' && pts.size===2){ const a=[...pts.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); if(pinca>0){ T.dist=Math.max(3,Math.min(70,T.dist*pinca/d)); }
+    if(modo==='pinca' && pts.size===2){ const a=[...pts.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); if(pinca>0){ T.dist=Math.max(3,Math.min(160,T.dist*pinca/d)); }
       pinca=d; const k=T.dist*0.0016, dx=ev.clientX-ant.x, dy=ev.clientY-ant.y, c=Math.cos(T.theta), s=Math.sin(T.theta); T.alvo.x-=(dx*c+dy*s)*k*0.5; T.alvo.z-=(dy*c-dx*s)*k*0.5; _p3Camera(); return; }
     if(!ini) return; if(Math.abs(ev.clientX-ini.x)+Math.abs(ev.clientY-ini.y)>4){ if(!ini.moveu && ini.travaAviso) _p3Pode(true); ini.moveu=true; }
     if(modo==='obj'){ const pc=noChao(ev); if(!pc || !ini.moveu) return;
@@ -10948,7 +11257,7 @@ function _p3Iniciar(){
   const fim=ev=>{
     pts.delete(ev.pointerId); if(pts.size<2 && modo==='pinca'){ modo=''; return; }
     const c=_p3Cen();
-    if(modo==='obj' && ini && ini.mexeu){ _p3Mudou(); _p3Painel(); _p3Montar(); }
+    if(modo==='obj' && ini && ini.mexeu){ const rg=_p3Regioes(c); ini.grupo.forEach(g=>{ if(g.o.prod){ const r=rg.find(q=>q.tem(g.o.x,g.o.z)); if(r) g.o.cam=r.base; } }); _p3Mudou(); _p3Painel(); _p3Montar(); }
     else if(modo==='porta' && ini && !ini.moveu){ const pc=noChao(ev); if(pc) _p3PortaNova(pc); }
     else if(modo==='nome' && ini && !ini.moveu){ const pc=noChao(ev); if(pc) _p3RotNovo(pc); }
     else if(modo==='fluxo' && ini && !ini.moveu){ const pc=noChao(ev); if(pc && _p3.fluxoTmp){ const x=_p3Arr(pc.x), z=_p3Arr(pc.z), t=_p3.fluxoTmp, n=t.length;
@@ -10979,8 +11288,8 @@ function _p3Iniciar(){
     modo=''; ini=null;
   };
   el.addEventListener('pointerup',fim); el.addEventListener('pointercancel',fim);
-  el.addEventListener('wheel',ev=>{ ev.preventDefault(); T.dist=Math.max(3,Math.min(70,T.dist*(ev.deltaY>0?1.1:0.9))); _p3Camera(); },{passive:false});
-  ajustar();
+  el.addEventListener('wheel',ev=>{ ev.preventDefault(); T.dist=Math.max(3,Math.min(160,T.dist*(ev.deltaY>0?1.1:0.9))); _p3Camera(); },{passive:false});
+  ajustar(); p3Centralizar();
 }
 function _p3Camera(){ const T=_p3.three; if(!T) return; const c=T.camera, sp=Math.sin(T.phi), cp=Math.cos(T.phi);
   // de cima, a lente fica "longa" (quase sem perspectiva), para a planta sair reta como num desenho
@@ -10990,7 +11299,7 @@ function _p3Camera(){ const T=_p3.three; if(!T) return; const c=T.camera, sp=Mat
 function _p3Desenhar(){ const T=_p3.three; if(T) T.renderer.render(T.scene,T.camera); }
 /* onde um ponto do chão (x, z em metros) aparece na tela — usado nos testes e para posicionar avisos */
 window.p3NaTela=(x,z)=>{ const T=_p3.three; if(!T) return null; const v=new T.THREE.Vector3(x,0,z).project(T.camera), r=T.renderer.domElement.getBoundingClientRect(); return {x:r.left+(v.x+1)/2*r.width, y:r.top+(1-v.y)/2*r.height}; };
-window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, travado:_p3Travado(), esc:(_p3Cen()||{}).esc||1, escOrig:_p3.escOrig, medida:_p3.medida?JSON.parse(JSON.stringify(_p3.medida)):null, analise:(()=>{ const c=_p3Cen(); if(!c) return null; const A=_p3Analise(c); return {choques:A.choques.map(x=>x.na+' × '+x.nb), estreitas:A.estreitas.map(x=>x.na+' ↔ '+x.nb+' = '+x.gap.toFixed(2))}; })(), paredes:(_p3Cen()||{paredes:[]}).paredes.map(p=>p.slice()), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, grades:(_p3Cen()||{paredes:[]}).paredes.filter(p=>p[4]==='g').length, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), fluxos:((_p3Cen()||{}).fluxos||[]).map(f=>({...f, pts:f.pts.slice()})), selFluxo:_p3.selFluxo, fluxoTmp:_p3.fluxoTmp?_p3.fluxoTmp.slice():null, animados:_p3.three?(_p3.three.fluxAnim||[]).length:0, selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
+window.p3Estado=()=>({sels:_p3.sels.slice(), porta:_p3.selPorta, parede:_p3.selParede, ferr:_p3.ferr, objs:(_p3Cen()||{objs:[]}).objs.map(o=>({id:o.id,nome:o.nome,x:o.x,z:o.z,rot:o.rot||0})), cen:_p3.cen, setor:_p3.setor, vis:_p3Vis(), donos:_p3.dados?Object.fromEntries(_p3.dados.ordem.map(k=>[_p3.dados.cenarios[k].nome,_p3.dados.cenarios[k].dono||''])):{}, cls:JSON.parse(JSON.stringify(_p3Cls())), estq:_p3.estq||{}, portasFechadas:!!_p3.portasFechadas, blocos:(_p3Cen()||{objs:[]}).objs.filter(o=>o.prod).map(o=>({classe:_p3ClsDe(o.prod,o.pnome,o.tipo).nome,cor:_p3ClsDe(o.prod,o.pnome,o.tipo).cor,prod:o.prod,nome:o.nome,cam:o.cam,x:o.x,z:o.z,w:o.w,d:o.d,h:o.h,cx:o.cx,pil:o.pil})), pl:(_p3Cen()||{}).pl, ordem:_p3.dados?_p3.dados.ordem.slice():[], dist:_p3.three?_p3.three.dist:0, travado:_p3Travado(), esc:(_p3Cen()||{}).esc||1, escOrig:_p3.escOrig, medida:_p3.medida?JSON.parse(JSON.stringify(_p3.medida)):null, analise:(()=>{ const c=_p3Cen(); if(!c) return null; const A=_p3Analise(c); return {choques:A.choques.map(x=>x.na+' × '+x.nb), estreitas:A.estreitas.map(x=>x.na+' ↔ '+x.nb+' = '+x.gap.toFixed(2))}; })(), paredes:(_p3Cen()||{paredes:[]}).paredes.map(p=>p.slice()), paredeSel:(_p3.selParede>=0&&_p3Cen())?_p3Cen().paredes[_p3.selParede].slice():null, grades:(_p3Cen()||{paredes:[]}).paredes.filter(p=>p[4]==='g').length, cenarios:_p3.dados?_p3.dados.ordem.map(k=>_p3.dados.cenarios[k].nome):[], desfazer:(_p3.hist||[]).length, refazer:(_p3.refazer||[]).length, portas:((_p3Cen()||{}).portas||[]).slice(), rotulos:((_p3Cen()||{}).rotulos||[]).map(r=>({...r})), fluxos:((_p3Cen()||{}).fluxos||[]).map(f=>({...f, pts:f.pts.slice()})), selFluxo:_p3.selFluxo, fluxoTmp:_p3.fluxoTmp?_p3.fluxoTmp.slice():null, animados:_p3.three?(_p3.three.fluxAnim||[]).length:0, selRot:_p3.selRot, nParedes:_p3.three?_p3.three.malhasParede.length:0});
 function _p3Rotulo(txt, sub, escala, destaque, corTexto){
   const THREE=window.THREE, cv=document.createElement('canvas'); cv.width=512; cv.height=160; const g=cv.getContext('2d');
   if(destaque){ g.fillStyle='rgba(245,158,11,.28)'; g.strokeStyle='#f59e0b'; g.lineWidth=6; const rr=(x,y,w,h,r)=>{ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }; rr(8,8,496,144,30); g.fill(); g.stroke(); }
@@ -11005,12 +11314,13 @@ function _p3Montar(){
   const solta=x=>{ if(x.children) x.children.slice().forEach(solta); if(x.geometry) x.geometry.dispose(); if(x.material){ if(x.material.map) x.material.map.dispose(); x.material.dispose(); } };
   while(G.children.length){ solta(G.children.pop()); }
   T.malhas=[]; T.malhasParede=[];
+  _p3EstRecalc(c);
   // chão geral e o de cada cômodo
-  const base=new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.MeshBasicMaterial({color:0xdde4ea})); base.rotation.x=-Math.PI/2; base.position.set(8.58,-0.02,6.1); G.add(base);
-  const grade=new THREE.GridHelper(40,40,0xc5cfd8,0xd3dbe2); grade.position.set(8.58,-0.01,6.1); G.add(grade);
+  const base=new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.MeshBasicMaterial({color:0xdde4ea})); base.rotation.x=-Math.PI/2; const qx=_p3Caixao(c); base.scale.set(3,3,1); base.position.set(qx.cx,-0.14,qx.cz); G.add(base);
+  const grade=new THREE.GridHelper(80,80,0xc5cfd8,0xd3dbe2); grade.position.set(Math.round(qx.cx),-0.12,Math.round(qx.cz)); G.add(grade);
   const tons={'Cozinha':0xfff7e6,'Dispensa':0xf1f5f9,'Câmara fria':0xe0f2fe,'Freezers':0xecfeff,'Escritório':0xf5f3ff,'WC':0xf0fdf4,'Circulação':0xfafaf9};
   const ke=c.esc||1;
-  P3_COMODOS.forEach(r=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(r[3]*ke,r[4]*ke), new THREE.MeshLambertMaterial({color:tons[r[0]]||0xffffff})); m.rotation.x=-Math.PI/2; m.position.set((r[1]+r[3]/2)*ke,0,(r[2]+r[4]/2)*ke); G.add(m); });
+  _p3Pl(c).comodos().forEach(r=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(r[3]*ke,r[4]*ke), new THREE.MeshLambertMaterial({color:tons[r[0]]||(/^Câmara fria/.test(r[0])?0xe0f2fe:0xffffff)})); m.rotation.x=-Math.PI/2; m.position.set((r[1]+r[3]/2)*ke,0,(r[2]+r[4]/2)*ke); G.add(m); });
   // os nomes dos espaços (do cenário): podem ser renomeados, movidos, apagados e criados
   T.malhasRot=[];
   (c.rotulos||[]).forEach(r=>{ const sel=r.id===_p3.selRot, esc=r.area>0?Math.min(1,Math.max(.5,Math.sqrt(r.area)/5)):0.75;
@@ -11071,7 +11381,8 @@ function _p3Montar(){
     const sol=new THREE.Mesh(new THREE.BoxGeometry(d.h?d.larg:P3_ESP+0.06,0.03,d.h?P3_ESP+0.06:d.larg), new THREE.MeshBasicMaterial({color:sel?0xf59e0b:0xfbbf24})); sol.position.set(d.x,0.015,d.z); sol.userData.porta=d.id; G.add(sol); T.malhasPorta.push(sol);
     const altF=Math.min(HPORTA, Math.max(hp,0.12)), sinalDob=(lado%2===0)?-1:1, sinalAbre=(lado<2)?1:-1;      // em que ponta fica a dobradiça e para que lado abre
     const fol=new THREE.Mesh(new THREE.BoxGeometry(d.h?0.05:d.larg, altF, d.h?d.larg:0.05), new THREE.MeshLambertMaterial({color:cor}));
-    if(d.h) fol.position.set(d.x+sinalDob*d.larg/2, altF/2, d.z+sinalAbre*d.larg/2); else fol.position.set(d.x+sinalAbre*d.larg/2, altF/2, d.z+sinalDob*d.larg/2);
+    if(_p3.portasFechadas){ fol.geometry.dispose(); fol.geometry=new THREE.BoxGeometry(d.h?d.larg:0.07, altF, d.h?0.07:d.larg); fol.position.set(d.x, altF/2, d.z); }        // fechada: a folha fica no vão
+    else if(d.h) fol.position.set(d.x+sinalDob*d.larg/2, altF/2, d.z+sinalAbre*d.larg/2); else fol.position.set(d.x+sinalAbre*d.larg/2, altF/2, d.z+sinalDob*d.larg/2);
     fol.userData.porta=d.id; G.add(fol); T.malhasPorta.push(fol);
     if(sel){ const l=_p3Rotulo('Porta '+String(d.larg).replace('.',',')+' m','',0.5); l.position.set(d.x,altF+0.4,d.z); G.add(l); } });
   if(_p3.pIni){ const mm=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.14,0.3,16), new THREE.MeshBasicMaterial({color:0xf59e0b})); mm.position.set(_p3.pIni.x,0.15,_p3.pIni.z); G.add(mm); }
@@ -11096,8 +11407,9 @@ function _p3Montar(){
     const gr=new THREE.Group(); gr.position.set(o.x,0,o.z);
     const pessoa=o.forma==='pessoa' || (!o.forma && /^pessoa/i.test(o.nome||'') && o.w<=0.8);
     // a caixa serve para tocar e arrastar; na pessoa ela fica invisível e o boneco é desenhado por cima
-    const mm=new THREE.Mesh(new THREE.BoxGeometry(o.w,o.h,o.d), new THREE.MeshLambertMaterial({color:new THREE.Color(bate?'#ef4444':(o.cor||'#2563eb')), emissive:bate?0x5a0000:(sel?0x4a3200:0x000000), transparent:pessoa, opacity:pessoa?0:1, depthWrite:!pessoa}));
-    mm.position.set(0,o.h/2,0); mm.rotation.y=-(o.rot||0)*Math.PI/180; mm.userData.id=o.id; gr.add(mm); T.malhas.push(mm);
+    const hv=(o.prod && _p3.vista==='planta')?0.04:o.h;        // na planta (de cima) a pilha é desenhada rasa: torre alta não cobre a vizinha nem entorta o nome
+    const mm=new THREE.Mesh(new THREE.BoxGeometry(o.w,hv,o.d), new THREE.MeshLambertMaterial({color:new THREE.Color(o.prod?_p3ClsDe(o.prod,o.pnome,o.tipo).cor:(bate?'#ef4444':(o.cor||'#2563eb'))), emissive:(bate&&!o.prod)?0x5a0000:(sel?0x4a3200:0x000000), transparent:pessoa, opacity:pessoa?0:1, depthWrite:!pessoa}));
+    mm.position.set(0,hv/2,0); mm.rotation.y=-(o.rot||0)*Math.PI/180; mm.userData.id=o.id; gr.add(mm); T.malhas.push(mm);
     if(pessoa){
       const H=o.h, k=H/1.7, roupa=new THREE.MeshLambertMaterial({color:new THREE.Color(o.cor||'#f59e0b'), emissive:sel?0x4a3200:0x000000}), calca=new THREE.MeshLambertMaterial({color:0x334155}), pele=new THREE.MeshLambertMaterial({color:0xe8b894});
       const bn=new THREE.Group(); bn.rotation.y=-(o.rot||0)*Math.PI/180;
@@ -11117,7 +11429,11 @@ function _p3Montar(){
       if(sel){ const an=new THREE.Mesh(new THREE.RingGeometry(0.34,0.42,32), new THREE.MeshBasicMaterial({color:0xf59e0b, side:THREE.DoubleSide})); an.rotation.x=-Math.PI/2; an.position.y=0.02; gr.add(an); }
     }
     const ar=new THREE.LineSegments(new THREE.EdgesGeometry(mm.geometry), new THREE.LineBasicMaterial({color:sel?0xf59e0b:(bate?0x7f1d1d:0x1f2937)})); ar.position.copy(mm.position); ar.rotation.copy(mm.rotation); ar.visible=!pessoa; gr.add(ar);
-    const l=_p3Rotulo(o.nome, (sel&&_p3.sels.length===1)?(o.w+' × '+o.d+' m'):'', 0.5); l.position.set(0,o.h+0.35,0); gr.add(l);
+    if(o.prod){ const deitado=Math.round((o.rot||0)/90)%2!==0, tp=_p3Tampa(o.pnome||o.prod, o.cx?(o.cx+' cx'):'', deitado?o.d:o.w, deitado?o.w:o.d, _p3ClsDe(o.prod,o.pnome,o.tipo).cor, bate); tp.position.set(0,hv+0.012,0); gr.add(tp);
+      if(_p3.vista!=='planta' && hv>=0.5){ const W2=deitado?o.d:o.w, D2=deitado?o.w:o.d, fx=Math.min(hv,0.5), cr=_p3ClsDe(o.prod,o.pnome,o.tipo).cor;       // no 3D, o nome também vai nas quatro laterais, no alto da torre
+        [[0,D2/2+0.006,0,W2],[0,-D2/2-0.006,Math.PI,W2],[W2/2+0.006,0,Math.PI/2,D2],[-W2/2-0.006,0,-Math.PI/2,D2]].forEach(q=>{ const lt=_p3Tampa(o.pnome||o.prod, o.cx?(o.cx+' cx'):'', q[3], fx, cr); lt.rotation.x=0; lt.rotation.y=q[2]; lt.position.set(q[0],hv-fx/2,q[1]); gr.add(lt); }); }
+      if(sel&&_p3.sels.length===1&&_p3.vista!=='planta'){ const l=_p3Rotulo(o.nome, o.w+' × '+o.d+' m', 0.5); l.position.set(0,o.h+0.45,0); gr.add(l); } }
+    else { const l=_p3Rotulo(o.nome, (sel&&_p3.sels.length===1)?(o.w+' × '+o.d+' m'):'', 0.5); l.position.set(0,o.h+0.35,0); gr.add(l); }
     G.add(gr); });
   _p3Camera();
 }
@@ -11394,7 +11710,9 @@ const ACX_EXTRAS=[
   {id:'x:eqp-emb',   nome:'Equipe da Embalagem',     ic:'👥', grupo:'Embalagem', desc:'Faltas e atrasos da equipe da Embalagem, pelo ponto', abrir:"eqpAbrir('embalagem')"},
   {id:'x:eqp-conf',  nome:'Equipe da Confeitaria',   ic:'👥', grupo:'Confeitaria', desc:'Faltas e atrasos da equipe da Confeitaria, pelo ponto', abrir:"eqpAbrir('confeitaria')"},
   {id:'x:emb-plano', nome:'Plano da Embalagem',      ic:'🗓️', grupo:'Embalagem', desc:'O que embalar em cada dia da semana, com o andamento', abrir:"embPlanoAbrir()"},
-  {id:'x:exp-dia',   nome:'Liberado no dia',         ic:'📋', grupo:'Expedição', desc:'Tudo o que a expedição lançou num dia, por horário', abrir:"expDiaAbrir()"}
+  {id:'x:exp-dia',   nome:'Liberado no dia',         ic:'📋', grupo:'Expedição', desc:'Tudo o que a expedição lançou num dia, por horário', abrir:"expDiaAbrir()"},
+  {id:'x:p3-adm',    nome:'Planta 3D · Cozinha',       ic:'🧊', grupo:'Planta 3D', desc:'Cozinha, dispensa, freezers e escritórios: o setor cria os próprios layouts', abrir:"p3AbrirSetor('adm')"},
+  {id:'x:p3-cam',    nome:'Planta 3D · Câmaras frias', ic:'🧊', grupo:'Planta 3D', desc:'As câmaras frias da produção: o setor cria os próprios layouts', abrir:"p3AbrirSetor('cam')"}
 ];
 const ACX_MENUS=/^s-adm-(hub|g-[\w-]+|cadastros)$/;       // telas que são só menu do admin
 const ACX_FORA=['s-adm-g-setores'];                        // entrar nos setores não é "tela a liberar"
