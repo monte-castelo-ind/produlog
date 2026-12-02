@@ -5782,7 +5782,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='02/12/2026 · 57';
+  var VERSAO='02/12/2026 · 58';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -15523,7 +15523,7 @@ async function gerarExcel(){
     // ABA 8: CONTAGEM
     const contRows=[['Data','Hora','Grupo','Código','Produto','Total Contado','Lançamentos Parciais']];
     // cópias (feitas nos Ajustes de Contagem) não entram: seriam a mesma contagem duas vezes
-    contagens.filter(c=>inRange(c.data)&&!c.copiaDe).forEach(c=>{
+    contagens.filter(c=>inRange(c.data)&&!c.copiaDe&&!c.direto).forEach(c=>{
       Object.entries(c.itens||{}).forEach(([cod,reg])=>{
         const parcStr=(reg.parciais||[]).map(p=>`${p.hora}: +${p.qtd}`).join(' | ');
         contRows.push([c.data,c.hora,c.grupo,cod,reg.nome,reg.total,parcStr]);
@@ -15937,7 +15937,7 @@ function renderContagemHist(){
   if(window._contDetFid && contagens.some(c=>c.firestoreId===window._contDetFid)){ verDetalheContagem(window._contDetFid); return; }
   window._contDetFid='';
   // as cópias feitas nos Ajustes de Contagem só aparecem lá
-  const reais=contagens.filter(c=>!c.copiaDe);
+  const reais=contagens.filter(c=>!c.copiaDe&&!c.direto);
   if(sub)sub.textContent=reais.length+' contagem(ns) salva(s)';
   if(!reais.length){el.innerHTML='<div class="empty">Nenhuma contagem realizada ainda.</div>';return;}
   const porData={};
@@ -38661,9 +38661,9 @@ function ajContAbrirAjuste(){
   ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:16px;';
   ov.innerHTML='<div style="background:#fff;border-radius:16px;max-width:560px;width:100%;max-height:92vh;display:flex;flex-direction:column;">'+
     '<div style="padding:18px 18px 10px;border-bottom:1px solid var(--border);">'+
-      '<div style="font-size:17px;font-weight:800;">🔗 Ajustar o ELIGO pela contagem</div>'+
+      '<div style="font-size:17px;font-weight:800;">🔗 '+(c0&&c0.direto?'Lançar o ajuste direto no ELIGO':'Ajustar o ELIGO pela contagem')+'</div>'+
       '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.5;">'+
-        'Lança no ERP a diferença de cada produto, para o saldo bater com o que foi contado. '+
+        (c0&&c0.direto?'Lança no ERP cada linha colada: positivo como entrada, negativo como saída. ':'Lança no ERP a diferença de cada produto, para o saldo bater com o que foi contado. ')+
         'A observação vai como <strong>AJUSTE ESTOQUE</strong>.</div>'+
       // deixa explícito o que fica de fora
       '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:9px 11px;margin-top:9px;font-size:11px;color:#166534;line-height:1.5;">'+
@@ -38681,7 +38681,7 @@ function ajContAbrirAjuste(){
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px;background:var(--bg-page);border-radius:9px;padding:9px 11px;">'+
         '<label for="ajel-data" style="font-size:12px;font-weight:700;">📅 Data do ajuste no ELIGO</label>'+
         '<input type="date" id="ajel-data" value="'+_ajElDataIso((c0&&_ajContDados(c0.firestoreId).dataAjuste)||(c0&&c0.data)||hoje())+'" min="2020-01-01" max="2099-12-31" style="width:auto;padding:7px 9px;font-size:14px;">'+
-        '<span style="font-size:11px;color:var(--text-muted);flex:1 1 150px;">contagem de '+((c0&&c0.data)||'—')+'</span></div>'+
+        '<span style="font-size:11px;color:var(--text-muted);flex:1 1 150px;">'+(c0&&c0.direto?'':('contagem de '+((c0&&c0.data)||'—')))+'</span></div>'+
       '<label style="display:flex;align-items:center;gap:8px;margin-top:11px;cursor:pointer;font-size:12px;font-weight:700;">'+
         '<input type="checkbox" id="ajel-todos" checked onchange="_ajElMarcarTodos(this.checked)" style="width:18px;height:18px;cursor:pointer;">'+
         'selecionar todos (<span id="ajel-conta">'+linhas.length+'</span> de '+linhas.length+')</label>'+
@@ -39140,7 +39140,8 @@ window.renderAjCont=renderAjCont;
 
 function _ajContRenderLista(){
   const lista=_ajContLista();
-  const novo=(window.adminMode===true)?'<button onclick="ajContManualAbrir()" class="btn btn-primary" style="width:100%;margin-bottom:14px;">＋ Contagem manual · colar a contagem e o estoque</button>':'';
+  const novo=(window.adminMode===true)?'<button onclick="ajContManualAbrir()" class="btn btn-primary" style="width:100%;margin-bottom:14px;">＋ Contagem manual · colar a contagem e o estoque</button>'+
+    '<button onclick="ajContDiretoAbrir()" class="btn btn-secondary" style="width:100%;margin:-6px 0 14px;">± Ajuste direto · colar código e quantidade (entrada ou saída)</button>':'';
   if(!lista.length) return novo+_vazio('Nenhuma contagem registrada ainda.','Faça uma contagem para poder comparar com o ELIGO.');
   let h=novo+'<div class="mc-section-header">Escolha a contagem</div>';
   h+=lista.slice(0,80).map(c=>{
@@ -39154,15 +39155,15 @@ function _ajContRenderLista(){
       '<span style="flex:1;min-width:0;">'+
         '<span style="display:block;font-size:15px;font-weight:800;">'+(c.grupo||'—')+
           (c.copiaDe?' <span style="font-size:10.5px;font-weight:700;color:#1d4ed8;background:#eff6ff;border-radius:99px;padding:1px 8px;vertical-align:middle;">cópia</span>':'')+
-          (c.manual?' <span style="font-size:10.5px;font-weight:700;color:#7c2d12;background:#ffedd5;border-radius:99px;padding:1px 8px;vertical-align:middle;">manual</span>':'')+'</span>'+
+          (c.direto?' <span style="font-size:10.5px;font-weight:700;color:#3730a3;background:#e0e7ff;border-radius:99px;padding:1px 8px;vertical-align:middle;">ajuste direto</span>':(c.manual?' <span style="font-size:10.5px;font-weight:700;color:#7c2d12;background:#ffedd5;border-radius:99px;padding:1px 8px;vertical-align:middle;">manual</span>':''))+'</span>'+
         '<span style="display:block;font-size:11px;color:var(--text-secondary);margin-top:2px;">'+
           (c.data||'')+' · '+nItens+' produto(s)'+
-          (temEligo?(' · '+comDif.length+' com diferença'):' · <span style="color:#d97706;">sem o ELIGO</span>')+'</span>'+
+          (c.direto?'':(temEligo?(' · '+comDif.length+' com diferença'):' · <span style="color:#d97706;">sem o ELIGO</span>'))+'</span>'+
         (d.obs?'<span style="display:block;font-size:11px;color:#a16207;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📝 '+String(d.obs).replace(/</g,'&lt;')+'</span>':'')+'</span>'+
       (temEligo
         ? '<span style="text-align:right;white-space:nowrap;">'+
             '<span style="display:block;font-size:17px;font-weight:900;color:'+(pend?'#dc2626':'#16a34a')+';">'+(pend||'✓')+'</span>'+
-            '<span style="display:block;font-size:10px;color:var(--text-muted);">'+(pend?'a ajustar':'tudo ok')+'</span></span>'
+            '<span style="display:block;font-size:10px;color:var(--text-muted);">'+(pend?(c.direto?'a lançar':'a ajustar'):(c.direto?'lançado':'tudo ok'))+'</span></span>'
         : '')+
       '<span style="font-size:18px;color:var(--text-muted);">›</span></button>';
   }).join('');
@@ -39300,18 +39301,19 @@ function _ajContRenderTabela(c){
   let h='<button onclick="ajContVoltar()" style="background:transparent;border:none;color:var(--mc-azul);font-size:13px;font-weight:600;cursor:pointer;padding:0 0 8px;font-family:inherit;">&lsaquo; Todas as contagens</button>';
   h+='<div class="card" style="margin-bottom:12px;">'+
     '<div style="font-size:16px;font-weight:800;">'+(c.grupo||'—')+'</div>'+
-    '<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">Contagem de '+(c.data||'')+' · '+Object.keys(c.itens||{}).length+' produto(s)</div>'+
-    (d.eligoEm?'<div style="font-size:11px;color:var(--text-muted);margin-top:3px;">Saldo do ELIGO colado em '+d.eligoEm+(d.eligoPor?(' por '+d.eligoPor):'')+'</div>':'')+
-    (c.manual?'<div style="font-size:11px;color:#9a3412;margin-top:3px;">✍️ Contagem manual · importada em '+(c.hora||'')+(c.manualPor?(' por '+c.manualPor):'')+'</div>':'')+
+    '<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">'+(c.direto?'Ajuste direto':('Contagem de '+(c.data||'')))+' · '+Object.keys(c.itens||{}).length+' produto(s)</div>'+
+    (d.eligoEm&&!c.direto?'<div style="font-size:11px;color:var(--text-muted);margin-top:3px;">Saldo do ELIGO colado em '+d.eligoEm+(d.eligoPor?(' por '+d.eligoPor):'')+'</div>':'')+
+    (c.direto?'<div style="font-size:11px;color:#3730a3;margin-top:3px;line-height:1.5;">± Ajuste direto · colado em '+(c.hora||'')+(c.manualPor?(' por '+c.manualPor):'')+'<br>Quantidade positiva = <b>entrada</b> no ELIGO · negativa = <b>saída</b>.</div>':'')+
+    (c.manual&&!c.direto?'<div style="font-size:11px;color:#9a3412;margin-top:3px;">✍️ Contagem manual · importada em '+(c.hora||'')+(c.manualPor?(' por '+c.manualPor):'')+'</div>':'')+
     (window.adminMode===true?('<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;background:var(--bg-page);border-radius:9px;padding:9px 11px;">'+
       '<label for="ajcont-dataaj" style="font-size:12px;font-weight:700;">📅 Data do ajuste no ELIGO</label>'+
       '<input type="date" id="ajcont-dataaj" value="'+_ajElDataIso(d.dataAjuste||c.data||hoje())+'" min="2020-01-01" max="2099-12-31" onchange="ajContDataAjuste(this.value)" style="width:auto;padding:7px 9px;font-size:14px;">'+
-      '<span style="font-size:11px;color:var(--text-muted);flex:1 1 150px;">'+(d.dataAjuste&&d.dataAjuste!==c.data?'os lançamentos entram com esta data (a contagem é de '+(c.data||'—')+')':'por padrão, a data da contagem')+'</span></div>'):'')+
-    '<button onclick="ajContColarEligo()" class="btn '+(temEligo?'btn-secondary':'btn-primary')+'" style="width:100%;margin-top:10px;">'+
-      (temEligo?'↻ Atualizar o saldo do ELIGO':'📋 Colar o saldo do ELIGO')+'</button>'+
+      '<span style="font-size:11px;color:var(--text-muted);flex:1 1 150px;">'+(d.dataAjuste&&d.dataAjuste!==c.data?'os lançamentos entram com esta data (a contagem é de '+(c.data||'—')+')':(c.direto?'os lançamentos entram com esta data':'por padrão, a data da contagem'))+'</span></div>'):'')+
+    (c.direto?'':'<button onclick="ajContColarEligo()" class="btn '+(temEligo?'btn-secondary':'btn-primary')+'" style="width:100%;margin-top:10px;">'+
+      (temEligo?'↻ Atualizar o saldo do ELIGO':'📋 Colar o saldo do ELIGO')+'</button>')+
     // ajustar o ERP de uma vez, pela contagem
     (temEligo && (pend.length||_ajElDesfaziveis(c).length) && (window.adminMode===true)
-      ? '<button onclick="ajContAbrirAjuste()" class="btn btn-primary" style="width:100%;margin-top:7px;background:#1e40af;">🔗 Ajustar o ELIGO pela contagem ('+(pend.length?pend.length:('desfazer '+_ajElDesfaziveis(c).length))+')</button>'
+      ? '<button onclick="ajContAbrirAjuste()" class="btn btn-primary" style="width:100%;margin-top:7px;background:#1e40af;">🔗 '+(c.direto?'Lançar no ELIGO':'Ajustar o ELIGO pela contagem')+' ('+(pend.length?pend.length:('desfazer '+_ajElDesfaziveis(c).length))+')</button>'
       : '')+
     (d.desfeitoEligoEm?'<div style="font-size:11px;color:#b91c1c;margin-top:6px;">↩ Ajustes desfeitos no ELIGO em '+d.desfeitoEligoEm+(d.desfeitoEligoPor?(' por '+d.desfeitoEligoPor):'')+'</div>':'')+
     (_ajElTemRelatorio()
@@ -39319,11 +39321,11 @@ function _ajContRenderTabela(c){
       : '')+
     '<div style="display:flex;gap:7px;margin-top:7px;">'+
       '<button onclick="ajContEditarObs()" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">📝 '+(d.obs?'Editar a observação':'Colocar observação')+'</button>'+
-      (window.adminMode===true?'<button onclick="ajContDuplicar()" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">📑 Duplicar esta contagem</button>':'')+
+      (window.adminMode===true&&!c.direto?'<button onclick="ajContDuplicar()" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">📑 Duplicar esta contagem</button>':'')+
     '</div>'+
     (c.manual && window.adminMode===true?'<div style="display:flex;gap:7px;margin-top:7px;">'+
-      '<button onclick="ajContManualAbrir(\''+escapeJsStr(c.firestoreId)+'\')" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">↻ Colar a contagem de novo</button>'+
-      '<button onclick="ajContManualExcluir()" style="flex:1;background:#fff;border:1px solid #fecaca;color:#b91c1c;border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">🗑 Excluir esta contagem manual</button></div>':'')+
+      '<button onclick="'+(c.direto?'ajContDiretoAbrir':'ajContManualAbrir')+'(\''+escapeJsStr(c.firestoreId)+'\')" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">↻ Colar '+(c.direto?'a lista':'a contagem')+' de novo</button>'+
+      '<button onclick="ajContManualExcluir()" style="flex:1;background:#fff;border:1px solid #fecaca;color:#b91c1c;border-radius:9px;padding:9px;font-size:12px;cursor:pointer;font-family:inherit;">🗑 Excluir '+(c.direto?'este ajuste':'esta contagem manual')+'</button></div>':'')+
     (c.copiaDe?(()=>{ const o=(contagens||[]).find(x=>x.firestoreId===c.copiaDe);
         return '<div style="font-size:11px;color:#1d4ed8;margin-top:7px;">📑 Cópia'+(o?(' da contagem de '+(o.data||'')):'')+' · feita em '+(c.copiaEm||'')+(c.copiaPor?(' por '+c.copiaPor):'')+'</div>'; })():'')+
     (d.obs?'<div style="margin-top:7px;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:9px 11px;font-size:12.5px;color:#78350f;line-height:1.5;">📝 '+String(d.obs).replace(/</g,'&lt;')+
@@ -39339,15 +39341,15 @@ function _ajContRenderTabela(c){
 
   h+='<div class="card" style="margin-bottom:12px;">'+
     '<div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:9px;">'+
-      '<div style="flex:1;min-width:150px;"><div style="font-size:11px;color:var(--text-secondary);">com diferença</div>'+
+      '<div style="flex:1;min-width:150px;"><div style="font-size:11px;color:var(--text-secondary);">'+(c.direto?'produtos':'com diferença')+'</div>'+
         '<div style="font-size:20px;font-weight:900;color:'+(comDif.length?'#d97706':'#16a34a')+';">'+comDif.length+'</div></div>'+
-      '<div style="flex:1;min-width:150px;"><div style="font-size:11px;color:var(--text-secondary);">falta ajustar</div>'+
+      '<div style="flex:1;min-width:150px;"><div style="font-size:11px;color:var(--text-secondary);">'+(c.direto?'falta lançar':'falta ajustar')+'</div>'+
         '<div style="font-size:20px;font-weight:900;color:'+(pend.length?'#dc2626':'#16a34a')+';">'+(pend.length||'✓')+'</div></div>'+
     '</div>'+
     '<input type="text" id="ajcont-busca" value="'+String(_ajContBusca).replace(/"/g,'&quot;')+'" oninput="ajContBuscar(this.value)" placeholder="🔍 Buscar produto ou código" autocomplete="off" style="width:100%;padding:11px;border:1px solid var(--border-md,#d1d5db);border-radius:9px;font-size:15px;font-family:inherit;box-sizing:border-box;">'+
-    '<label style="display:flex;align-items:center;gap:8px;margin-top:9px;cursor:pointer;font-size:12px;color:var(--text-secondary);">'+
+    (c.direto?'':'<label style="display:flex;align-items:center;gap:8px;margin-top:9px;cursor:pointer;font-size:12px;color:var(--text-secondary);">'+
       '<input type="checkbox"'+(_ajContSoDif?' checked':'')+' onchange="ajContToggleSoDif()" style="width:17px;height:17px;cursor:pointer;">'+
-      'mostrar só o que tem diferença</label>'+
+      'mostrar só o que tem diferença</label>')+
     (foraDaContagem
       ? '<label style="display:flex;align-items:center;gap:8px;margin-top:7px;cursor:pointer;font-size:12px;color:var(--text-secondary);">'+
           '<input type="checkbox"'+(_ajContSoDaContagem?' checked':'')+' onchange="ajContToggleSoDaContagem()" style="width:17px;height:17px;cursor:pointer;">'+
@@ -39363,11 +39365,11 @@ function _ajContRenderTabela(c){
     '<table class="ajcont-tab" style="border-collapse:collapse;font-size:12px;white-space:nowrap;margin:0 auto;">'+
     '<thead><tr style="background:#334155;color:#fff;font-size:10px;">'+
       '<th style="padding:9px 10px;text-align:left;position:sticky;left:0;background:#334155;">PRODUTO</th>'+
-      '<th style="padding:9px 6px;text-align:center;">QTD ELIGO</th>'+
+      (c.direto?'':('<th style="padding:9px 6px;text-align:center;">QTD ELIGO</th>'+
       '<th style="padding:9px 6px;text-align:center;">CONTAGEM</th>'+
       '<th style="padding:9px 6px;text-align:center;">LANÇAR+</th>'+
-      '<th style="padding:9px 6px;text-align:center;">TOTAL</th>'+
-      '<th style="padding:9px 6px;text-align:center;">DIFERENÇA</th>'+
+      '<th style="padding:9px 6px;text-align:center;">TOTAL</th>'))+
+      '<th style="padding:9px '+(c.direto?'22px':'6px')+';text-align:center;">'+(c.direto?'LANÇAR NO ELIGO':'DIFERENÇA')+'</th>'+
       '<th style="padding:9px 6px;text-align:center;">OK</th>'+
     '</tr></thead><tbody>';
 
@@ -39378,16 +39380,16 @@ function _ajContRenderTabela(c){
       '<td style="padding:8px 10px;font-weight:600;position:sticky;left:0;background:inherit;">'+l.nome+
         '<div style="font-size:10px;color:var(--text-muted);font-weight:400;">cód '+l.cod+
           (l.semContagem?' · <span style="color:#d97706;">não estava na contagem</span>':'')+'</div></td>'+
-      '<td style="padding:8px 6px;text-align:center;font-weight:700;">'+n(l.noEligo)+'</td>'+
+      (c.direto?'':('<td style="padding:8px 6px;text-align:center;font-weight:700;">'+n(l.noEligo)+'</td>'+
       '<td style="padding:8px 6px;text-align:center;">'+l.contadoApp+'</td>'+
       '<td style="padding:8px 6px;text-align:center;">'+
         '<input type="number" step="any" value="'+(l.extra||'')+'" placeholder="0" '+
           'onchange="ajContSalvarExtra(\''+escapeJsStr(l.cod)+'\',this.value)" '+
           'style="width:66px;padding:5px;border:1px solid var(--border-md,#d1d5db);border-radius:7px;font-size:13px;text-align:center;font-family:inherit;"></td>'+
-      '<td style="padding:8px 6px;text-align:center;font-weight:800;">'+l.contado+'</td>'+
+      '<td style="padding:8px 6px;text-align:center;font-weight:800;">'+l.contado+'</td>'))+
       '<td style="padding:8px 6px;text-align:center;font-weight:900;color:'+cor+';">'+
         (l.dif===null?'—':((l.dif>0?'+':'')+l.dif))+
-        (l.dif!==null&&l.dif!==0?'<div style="font-size:9px;font-weight:600;color:var(--text-muted);">'+(l.dif>0?'falta entrada':'falta saída')+'</div>':'')+'</td>'+
+        (l.dif!==null&&l.dif!==0?'<div style="font-size:9px;font-weight:600;color:var(--text-muted);">'+(c.direto?(l.dif>0?'entrada':'saída'):(l.dif>0?'falta entrada':'falta saída'))+'</div>':'')+'</td>'+
       '<td style="padding:8px 6px;text-align:center;">'+
         '<button onclick="ajContToggleFeito(\''+escapeJsStr(l.cod)+'\')" title="'+(l.feito?'Marcado como ajustado':'Marcar como ajustado')+'" '+
           'style="width:25px;height:25px;border-radius:7px;border:2px solid '+(l.feito?'#16a34a':'#cbd5e1')+';background:'+(l.feito?'#16a34a':'#fff')+';color:#fff;cursor:pointer;font-size:14px;font-weight:900;line-height:1;">'+(l.feito?'✓':'')+'</button></td>'+
@@ -39395,6 +39397,7 @@ function _ajContRenderTabela(c){
   });
   h+='</tbody></table></div>';
 
+  if(c.direto) return h+'<div style="font-size:11px;color:var(--text-muted);margin-top:10px;line-height:1.6;">Cada linha vira um lançamento no ELIGO com a observação AJUSTE ESTOQUE: <strong style="color:#2563eb;">positivo = entrada</strong>, <strong style="color:#dc2626;">negativo = saída</strong>. O ✓ marca o que já foi lançado.</div>';
   h+='<div style="font-size:11px;color:var(--text-muted);margin-top:10px;line-height:1.6;">'+
     '<strong>DIFERENÇA</strong> = quantidade no ELIGO menos o total contado. '+
     'Positivo quer dizer que o ERP tem a mais do que existe; negativo, que tem a menos. '+
@@ -39473,12 +39476,71 @@ window.ajContManualSalvar=ajContManualSalvar;
 async function ajContManualExcluir(){
   if(window.adminMode!==true) return; const c=(contagens||[]).find(x=>x.firestoreId===_ajContSel); if(!c || !c.manual) return;
   const d=_ajContDados(c.firestoreId), nAj=(Array.isArray(d.ajustesEligo)?d.ajustesEligo:[]).length;
-  if(!confirm('Excluir a contagem manual “'+(c.grupo||'')+'” de '+(c.data||'')+'?'+(nAj?('\n\n⚠ Ela já teve '+nAj+' lançamento(s) no ELIGO. Excluir aqui NÃO desfaz esses lançamentos, e você perde o registro para desfazer depois.'):'')+'\n\nNão dá para voltar atrás.')) return;
+  if(!confirm('Excluir '+(c.direto?'o ajuste direto':'a contagem manual')+' “'+(c.grupo||'')+'” de '+(c.data||'')+'?'+(nAj?('\n\n⚠ Ela já teve '+nAj+' lançamento(s) no ELIGO. Excluir aqui NÃO desfaz esses lançamentos, e você perde o registro para desfazer depois.'):'')+'\n\nNão dá para voltar atrás.')) return;
   try{ await deleteDoc(doc(db,'contagens',c.firestoreId)); try{ await deleteDoc(doc(db,'ajustesContagem',c.firestoreId)); }catch(e){}
     contagens=(contagens||[]).filter(x=>x.firestoreId!==c.firestoreId); delete ajContDados[c.firestoreId]; ajContVoltar(); }
   catch(e){ alert('Não consegui excluir: '+((e&&e.message)||e)); }
 }
 window.ajContManualExcluir=ajContManualExcluir;
+/* ── AJUSTE DIRETO ───────────────────────────────────────────────
+   O admin cola código e quantidade já com o sinal: 05 112 = entrada de 112; 03 -115 = saída de 115.
+   Por dentro é uma contagem manual com saldo zero no ELIGO: a "diferença" é a própria quantidade colada,
+   então a tabela, o lançamento, o relatório e o desfazer são os mesmos. Não aparece no Histórico de Contagens. */
+function ajContDiretoAbrir(id){
+  if(window.adminMode!==true){ alert('Só o admin faz ajuste direto.'); return; }
+  const c=id?(contagens||[]).find(x=>x.firestoreId===id):null, d=c?_ajContDados(c.firestoreId):{};
+  document.getElementById('ajcont-dir')?.remove();
+  const ov=document.createElement('div'); ov.id='ajcont-dir'; ov.dataset.id=c?c.firestoreId:'';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:16px;';
+  const cp='width:100%;padding:10px 11px;border:1px solid var(--border-md,#d1d5db);border-radius:9px;font-size:14px;box-sizing:border-box;font-family:inherit;', rt='display:block;font-size:12px;font-weight:700;margin:12px 0 5px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:16px;max-width:540px;width:100%;max-height:94vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:18px 18px 10px;border-bottom:1px solid var(--border);">'+
+      '<div style="font-size:17px;font-weight:800;">± Ajuste direto</div>'+
+      '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.5;">Cole código e quantidade, um produto por linha. <b style="color:#2563eb;">Positivo = entrada</b> (05 112 dá entrada de 112) · <b style="color:#dc2626;">negativo = saída</b> (03 -115 dá saída de 115). Nada é enviado agora: primeiro você confere a lista.</div></div>'+
+    '<div style="flex:1;overflow-y:auto;padding:4px 18px 14px;">'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 12px;">'+
+        '<div><label for="ajdir-nome" style="'+rt+'">Nome deste ajuste</label><input id="ajdir-nome" type="text" value="'+String(c?(c.grupo||''):'Ajuste direto').replace(/"/g,'&quot;')+'" style="'+cp+'"></div>'+
+        '<div><label for="ajdir-data" style="'+rt+'">Data do ajuste no ELIGO</label><input id="ajdir-data" type="date" value="'+_ajElDataIso(d.dataAjuste||(c&&c.data)||hoje())+'" style="'+cp+'"></div></div>'+
+      '<label for="ajdir-txt" style="'+rt+'">Código e quantidade</label>'+
+      '<textarea id="ajdir-txt" rows="11" placeholder="05&#9;112&#10;03&#9;-115" style="'+cp+'font-family:monospace;resize:vertical;"></textarea>'+
+      '<div id="ajdir-p" style="font-size:12.5px;min-height:20px;margin-top:6px;line-height:1.5;color:var(--text-secondary);">'+(c?('Hoje: '+Object.keys(c.itens||{}).length+' produto(s). O que você colar substitui a lista.'):'')+'</div>'+
+    '</div>'+
+    '<div style="padding:12px 18px 16px;border-top:1px solid var(--border);display:flex;gap:8px;">'+
+      '<button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById(\'ajcont-dir\').remove()">Cancelar</button>'+
+      '<button class="btn btn-primary" id="ajdir-ok" style="flex:2;" onclick="ajContDiretoSalvar()">Conferir a lista</button></div></div>';
+  document.body.appendChild(ov);
+  const ta=document.getElementById('ajdir-txt');
+  ta.addEventListener('input',()=>{ const r=_ajContLer(ta.value), v=Object.values(r.mapa), e=v.filter(x=>x>0), sd=v.filter(x=>x<0), z=v.filter(x=>!x).length, f=x=>(Math.round(x*100)/100).toLocaleString('pt-BR');
+    document.getElementById('ajdir-p').innerHTML=(r.n||r.ruins.length)?('<b style="color:#2563eb;">'+e.length+' entrada(s)</b> · '+f(e.reduce((a,b)=>a+b,0))+' &nbsp;|&nbsp; <b style="color:#dc2626;">'+sd.length+' saída(s)</b> · '+f(Math.abs(sd.reduce((a,b)=>a+b,0)))+
+      (z?(' &nbsp;|&nbsp; '+z+' com quantidade zero (ignorados)'):'')+(r.ruins.length?('<br><span style="color:#dc2626;">'+r.ruins.length+' linha(s) não entendidas: '+r.ruins.slice(0,4).join(' · ').replace(/</g,'&lt;')+'</span>'):'')):''; });
+  setTimeout(()=>ta.focus(),60);
+}
+window.ajContDiretoAbrir=ajContDiretoAbrir;
+async function ajContDiretoSalvar(){
+  if(window.adminMode!==true) return;
+  const ov=document.getElementById('ajcont-dir'); if(!ov) return; const id=ov.dataset.id||'', c=id?(contagens||[]).find(x=>x.firestoreId===id):null;
+  const nome=(document.getElementById('ajdir-nome').value||'').trim()||'Ajuste direto', dataAj=_ajElDataBr(document.getElementById('ajdir-data').value);
+  if(!dataAj){ alert('Escolha a data do ajuste no ELIGO.'); return; }
+  const r=_ajContLer(document.getElementById('ajdir-txt').value), cods=Object.keys(r.mapa).filter(k=>Math.abs(r.mapa[k])>=0.01);
+  if(!cods.length && !c){ alert('Cole o código e a quantidade, um produto por linha.\n\nEx.:  05  112   (entrada)\n        03  -115  (saída)'); return; }
+  if(r.ruins.length && !confirm(r.ruins.length+' linha(s) não foram entendidas:\n'+r.ruins.slice(0,6).join('\n')+'\n\nSeguir assim mesmo?')) return;
+  const dAnt=c?_ajContDados(id):{};
+  if(c && cods.length && Object.keys(dAnt.feitos||{}).length){ alert('Este ajuste já teve produtos lançados no ELIGO, então a lista não pode ser trocada.\n\nCrie um novo ajuste direto para o que falta.'); return; }
+  const btn=document.getElementById('ajdir-ok'); if(btn){ btn.disabled=true; btn.textContent='Salvando…'; }
+  try{
+    const itens={}, zero={}; cods.forEach(cod=>{ const q=Math.round(r.mapa[cod]*1000)/1000; itens[cod]={nome:_ajContNome(cod)||('cód '+cod), total:q, parciais:[{qtd:q, hora:agora(), manual:true, por:_demAutor()}]}; zero[cod]=0; });
+    const ref=c?doc(db,'contagens',id):doc(collection(db,'contagens'));
+    const base=c?{grupo:nome, data:dataAj, editadoEm:agora(), editadoPor:_demAutor(), ...(cods.length?{itens}:{})}
+               :{grupo:nome, data:dataAj, itens, hora:agora(), timestamp:Date.now(), manual:true, direto:true, manualPor:_demAutor()};
+    if(c) await updateDoc(ref, base); else await setDoc(ref, base);
+    const aj={dataAjuste:dataAj, contagemData:dataAj, grupo:nome, direto:true, atualizadoEm:agora(), ...(cods.length?{eligo:zero, eligoEm:agora(), eligoPor:_demAutor()}:{})};
+    await setDoc(doc(db,'ajustesContagem',ref.id), aj, {merge:true});
+    if(c) Object.assign(c, base); else if(!(contagens||[]).some(x=>x.firestoreId===ref.id)) contagens.push({firestoreId:ref.id, ...base});
+    ajContDados[ref.id]={feitos:{}, extra:{}, eligo:{}, ..._ajContDados(ref.id), ...aj};
+    ov.remove(); _ajContSoDif=false; ajContVer(ref.id);
+  }catch(e){ console.error('ajuste direto:', e); alert('Não consegui salvar: '+((e&&e.message)||e)); if(btn){ btn.disabled=false; btn.textContent='Tentar de novo'; } }
+}
+window.ajContDiretoSalvar=ajContDiretoSalvar;
 /* a data com que os lançamentos entram no ELIGO, guardada na própria contagem */
 async function ajContDataAjuste(iso){
   if(window.adminMode!==true) return; const br=_ajElDataBr(iso); if(!br || !_ajContSel) return;
