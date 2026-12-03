@@ -1289,6 +1289,14 @@
 
       <div class="mc-section-header">O que deseja lançar?</div>
       <div class="mc-sector-grid">
+        <button class="mc-sector-card" id="ckt-card-confeitaria" onclick="cktAbrir('confeitaria')" style="grid-column:1/-1;">
+          <div class="mc-sector-icon" style="background:#e0f2fe;">🌡</div>
+          <div class="mc-sector-info">
+            <div class="mc-sector-title">Checklist de temperatura</div>
+            <div class="mc-sector-desc">Refrigeradores e contêineres</div>
+          </div>
+          <span class="mc-sector-arrow">›</span>
+        </button>
         <button class="mc-sector-card" onclick="ctsAbrir('confeitaria')">
           <div class="mc-sector-icon" style="background:#dcfce7;">🧮</div>
           <div class="mc-sector-info">
@@ -1705,6 +1713,14 @@
 
       <div class="mc-section-header">Ações</div>
       <div class="mc-sector-grid">
+        <button class="mc-sector-card" id="ckt-card-cozinha" onclick="cktAbrir('cozinha')" style="grid-column:1/-1;">
+          <div class="mc-sector-icon" style="background:#e0f2fe;">🌡</div>
+          <div class="mc-sector-info">
+            <div class="mc-sector-title">Checklist de temperatura</div>
+            <div class="mc-sector-desc">Refrigeradores e freezers</div>
+          </div>
+          <span class="mc-sector-arrow">›</span>
+        </button>
         <button class="mc-sector-card" onclick="ctsAbrir('cozinha')">
           <div class="mc-sector-icon" style="background:#dcfce7;">🧮</div>
           <div class="mc-sector-info">
@@ -5012,6 +5028,26 @@
     <div style="flex:1;min-height:0;padding:0;overflow:hidden;position:relative;" id="p3-content"></div>
   </div>
 
+  <!-- CHECKLIST DE TEMPERATURA DOS EQUIPAMENTOS -->
+  <div class="screen" id="s-ckt">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand">
+        <div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div>
+        <div class="mc-brand-text">
+          <div class="mc-brand-name">Monte Castelo</div>
+          <div class="mc-brand-sub">Checklist</div>
+        </div>
+      </div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info">
+        <div class="mc-page-title" id="ckt-titulo">🌡 Temperatura</div>
+        <div class="mc-page-sub">Controle de temperatura dos equipamentos</div>
+      </div>
+    </div>
+    <div style="flex:1;padding:16px;background:var(--bg-page);overflow-y:auto;"><div id="ckt-content" style="max-width:1100px;margin:0 auto;"></div></div>
+  </div>
+
   <!-- CONTAGEM POR SETOR (kits e matéria-prima) -->
   <div class="screen" id="s-cts">
     <div class="mc-header">
@@ -5782,7 +5818,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='02/12/2026 · 58';
+  var VERSAO='03/12/2026 · 61';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6680,6 +6716,8 @@ function atualizarTela(){
   if(tela==='s-embop-home') renderEmbop();
   if(tela==='s-eqp') renderEqp();
   if(tela==='s-cts') renderCts();
+  if(tela==='s-ckt' && !document.getElementById('ckt-modal')) renderCkt();
+  if((tela==='s-coz-home'||tela==='s-conf-home') && typeof _cktCartoes==='function') _cktCartoes();
   if(tela==='s-prod-eligo') renderProdEligo();
   // a busca da lupa também acompanha o que chega: antes só atualizava quando a pessoa digitava de novo
   if(tela==='s-adm-buscar' && (document.getElementById('adm-buscar-input')||{}).value){ const c=document.getElementById('adm-buscar-content'), pai=c&&c.parentElement, rol=pai?pai.scrollTop:0; renderBuscarProduto(); if(pai) pai.scrollTop=rol; }
@@ -10325,6 +10363,352 @@ async function ctsCopiar(){
 }
 window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
 
+
+/* ══ CHECKLIST DE TEMPERATURA DOS EQUIPAMENTOS (por setor; hoje: cozinha) ══
+   Leituras: coleção checklistTemp, um documento por setor e dia (id setor_aaaammdd):
+     { setor, data:'dd/mm/aaaa', l:{ <equip>:{ <turno>:{t, h, por, ac:[ids], obs, ed} } } }
+     turno: 'u' (uma vez por dia) · 'm' manhã · 't' tarde
+   Configuração: configuracoes/checklistTemp → { setores:{ cozinha:{ equip, acs, vezes:{'aaaa-mm':1|2}, vezesPadrao, dias:[0..6], lim, inicio } } } */
+const CKT_SETORES={cozinha:{nome:'Cozinha dos Recheios', ic:'🍳'},
+  /* cada setor pode ter os próprios equipamentos e faixa de partida (o admin muda depois em Configurar) */
+  confeitaria:{nome:'Confeitaria / Produção', ic:'🧁', lim:{refri:4.9, freezer:-18},
+    equip:[['c01','REFRIG RECHEIOS','refri'],['c02','REFRIG MASSAS','refri'],['c03','CONTÂIN REFRIG','refri'],['c04','CONTÂIN CONGEL','freezer']].map(e=>({id:e[0],nome:e[1],tipo:e[2]}))}};
+const CKT_PADRAO={
+  equip:[['e01','REFRI 01 (Apoio quente)','refri'],['e02','FREEZ 02','freezer'],['e03','REFRI 03 (Mussa)','refri'],['e04','REFRI 04 (Horti)','refri'],['e05','REFRI 05 (Apoio quente)','refri'],
+         ['e06','REFRI 06 (Meia cura / Trop)','refri'],['e07','REFRI 07 (Req)','refri'],['e08','REFRI 08 (Embut)','refri'],['e09','REFRI 09 (Apoio frios)','refri'],['e10','FREEZ 10','freezer']].map(e=>({id:e[0],nome:e[1],tipo:e[2]})),
+  acs:[['a1','Degelo'],['a2','Descarte dos produtos'],['a3','Redistribuir os produtos de forma mais adequada'],['a4','Alterar a programação de temperatura do equipamento'],
+       ['a5','Corrigir resfriamento inadequado dos alimentos que são acondicionados no equipamento'],['a6','Falta de energia elétrica'],['a7','Manutenção'],['a8','Outros']].map(a=>({id:a[0],nome:a[1]})),
+  vezes:{}, vezesPadrao:1, dias:[0,1,2,3,4,5,6], lim:{refri:4.5, freezer:-18}
+};
+const CKT_TURNO={u:'Do dia', m:'Manhã', t:'Tarde'};
+let _cktDocs=[], _cktCfgDoc={}, _cktOuvindo=false, _cktPronto=false, _cktDiaVisto='';
+let _ckt={setor:'cozinha', aba:'hoje', turno:'', dia:'', relMes:''};
+const _cktEsc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _cktKey=br=>{ const p=String(br||'').split('/'); return p.length===3?(p[2]+p[1]+p[0]):''; };
+const _cktDate=br=>{ const p=String(br||'').split('/'); return new Date(+p[2], +p[1]-1, +p[0], 12); };
+const _cktBr=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+const _cktMais=(br,n)=>{ const d=_cktDate(br); d.setDate(d.getDate()+n); return _cktBr(d); };
+const _cktNum=v=>(Math.round(Number(v)*10)/10).toLocaleString('pt-BR',{minimumFractionDigits:1, maximumFractionDigits:1});
+function _cktCfg(setor){ const c=((_cktCfgDoc.setores||{})[setor||_ckt.setor])||{}, S0=CKT_SETORES[setor||_ckt.setor]||{}; const P={...CKT_PADRAO, ...(S0.equip?{equip:S0.equip}:{}), ...(S0.lim?{lim:S0.lim}:{})};
+  return {equip:Array.isArray(c.equip)&&c.equip.length?c.equip:P.equip, acs:Array.isArray(c.acs)&&c.acs.length?c.acs:P.acs, vezes:c.vezes||{}, vezesPadrao:c.vezesPadrao===2?2:1,
+    dias:Array.isArray(c.dias)?c.dias:P.dias, lim:{refri:(c.lim&&typeof c.lim.refri==='number')?c.lim.refri:P.lim.refri, freezer:(c.lim&&typeof c.lim.freezer==='number')?c.lim.freezer:P.lim.freezer}, inicio:c.inicio||''}; }
+function _cktEscutar(){
+  if(_cktOuvindo) return; _cktOuvindo=true;
+  const redesenha=()=>{ _cktCartoes(); if(document.querySelector('.screen.active')?.id==='s-ckt' && !document.getElementById('ckt-modal')) renderCkt(); };
+  onSnapshot(collection(db,'checklistTemp'), snap=>{ try{ _cktDocs=snap.docs.map(d=>({id:d.id, ...d.data()})); _cktPronto=true; redesenha(); }catch(e){ console.error('checklistTemp', e); } }, e=>{ console.error('checklistTemp err', e); _cktPronto=true; redesenha(); });
+  onSnapshot(doc(db,'configuracoes','checklistTemp'), snap=>{ try{ _cktCfgDoc=snap.exists()?(snap.data()||{}):{}; redesenha(); }catch(e){ console.error(e); } }, e=>console.error('cfg checklistTemp', e));
+  // vira o dia sozinho: à meia-noite o cartão e a tela voltam a sinalizar o que falta
+  _cktDiaVisto=hoje();
+  setInterval(()=>{ const h=hoje(); if(h!==_cktDiaVisto){ _cktDiaVisto=h; if(_ckt.dia && _ckt.aba==='hoje') _ckt.dia=h; _ckt.turno=''; redesenha(); } else _cktCartoes(); }, 30000);
+}
+const _cktDoc=(setor,dia)=>_cktDocs.find(d=>d.id===setor+'_'+_cktKey(dia));
+function _cktLeitura(setor, dia, eq, turno){ const d=_cktDoc(setor,dia), r=d&&d.l&&d.l[eq]&&d.l[eq][turno]; return (r && typeof r.t==='number')?r:null; }
+/* quantas vezes por dia naquele mês, e os turnos que isso dá */
+function _cktVezes(setor, dia){ const c=_cktCfg(setor), p=String(dia).split('/'), v=c.vezes[p[2]+'-'+p[1]]; return (v===1||v===2)?v:c.vezesPadrao; }
+/* um dia que já tem leitura fica no formato em que foi feito: mudar de 1× para 2× no meio do mês não transforma os dias já feitos em "faltando" */
+function _cktTurnos(setor, dia){ const d=_cktDoc(setor,dia); let u=false, mt=false;
+  if(d && d.l) Object.keys(d.l).forEach(e=>{ const x=d.l[e]||{}; if(x.u && typeof x.u.t==='number') u=true; if((x.m && typeof x.m.t==='number')||(x.t && typeof x.t.t==='number')) mt=true; });
+  if(mt) return ['m','t']; if(u) return ['u']; return _cktVezes(setor,dia)===2?['m','t']:['u']; }
+/* o primeiro dia em que o checklist vale (antes disso não conta como falta) */
+function _cktInicio(setor){ const c=_cktCfg(setor); let ini=c.inicio||''; _cktDocs.forEach(d=>{ if(d.setor===setor && d.data && (!ini || _cktKey(d.data)<_cktKey(ini))) ini=d.data; }); return ini||hoje(); }
+/* equipamentos que valem naquele dia (um equipamento novo não deixa os dias antigos "incompletos") */
+function _cktEquipDia(setor, dia){ const k=_cktKey(dia); return _cktCfg(setor).equip.filter(e=>(!e.desde || _cktKey(e.desde)<=k) && (!e.ate || _cktKey(e.ate)>=k)); }
+function _cktFora(setor, eq, t){ const c=_cktCfg(setor); if(eq.tipo==='refri') return t>=c.lim.refri; if(eq.tipo==='freezer') return t>c.lim.freezer; return false; }
+const _cktFaixa=(setor,eq)=>{ const c=_cktCfg(setor); return eq.tipo==='refri'?('abaixo de '+_cktNum(c.lim.refri)+' °C'):(eq.tipo==='freezer'?(_cktNum(c.lim.freezer)+' °C ou mais frio'):'sem faixa definida'); };
+/* situação de um dia: ok · parcial · falta · livre (dia que não tem checklist) · futuro */
+function _cktSit(setor, dia){
+  const kh=_cktKey(hoje()), k=_cktKey(dia), c=_cktCfg(setor);
+  if(k>kh) return {s:'futuro', feitos:0, total:0, fora:0, falta:[]};
+  const eqs=_cktEquipDia(setor,dia), ts=_cktTurnos(setor,dia), vale=c.dias.includes(_cktDate(dia).getDay()) && k>=_cktKey(_cktInicio(setor));
+  let feitos=0, fora=0; const falta=[];
+  ts.forEach(t=>eqs.forEach(e=>{ const r=_cktLeitura(setor,dia,e.id,t); if(r){ feitos++; if(_cktFora(setor,e,r.t)) fora++; } else falta.push({e,t}); }));
+  const total=eqs.length*ts.length;
+  if(!vale) return {s:feitos?'ok':'livre', feitos, total, fora, falta:[]};
+  return {s:!total?'livre':(feitos>=total?'ok':(feitos?'parcial':'falta')), feitos, total, fora, falta};
+}
+/* o turno em que a pessoa está agora (2x por dia: manhã até 12h) */
+function _cktTurnoAgora(setor){ const ts=_cktTurnos(setor,hoje()); if(ts.length===1) return 'u'; return new Date().getHours()<12?'m':'t'; }
+
+/* ── cartão na tela inicial do setor: muda de cor quando falta fazer ── */
+function _cktCartoes(){
+  Object.keys(CKT_SETORES).forEach(setor=>{ const el=document.getElementById('ckt-card-'+setor); if(!el) return;
+    const st=_cktSit(setor,hoje()), ts=_cktTurnos(setor,hoje()), ta=_cktTurnoAgora(setor);
+    let cor='#16a34a', fundo='#f0fdf4', borda='#86efac', ic='✓', tit='Checklist de temperatura feito', sub=st.feitos+' de '+st.total+' leituras de hoje';
+    if(!_cktPronto){ cor='#64748b'; fundo='#fff'; borda='var(--border)'; ic='🌡'; tit='Checklist de temperatura'; sub='carregando…'; }
+    else if(st.s==='livre'){ cor='#64748b'; fundo='#fff'; borda='var(--border)'; ic='🌡'; tit='Checklist de temperatura'; sub='Hoje não tem checklist'; }
+    else if(st.s!=='ok'){
+      const agora2=st.falta.filter(f=>f.t===ta).length, antes=ts.length===2&&ta==='t'?st.falta.filter(f=>f.t==='m').length:0, depois=ts.length===2&&ta==='m'?st.falta.filter(f=>f.t==='t').length:0;
+      if(!agora2 && !antes && depois){ cor='#16a34a'; fundo='#f0fdf4'; borda='#86efac'; ic='✓'; tit='Checklist da manhã feito'; sub='O da tarde abre ao meio-dia · '+depois+' leitura(s)'; }
+      else { cor='#b45309'; fundo='#fffbeb'; borda='#f59e0b'; ic='⚠'; tit='Falta o checklist de temperatura'+(ts.length===2?(' · '+CKT_TURNO[agora2?ta:'m'].toLowerCase()):'');
+        sub=(st.total-st.feitos)+' de '+st.total+' leituras por fazer hoje'+(antes?(' · '+antes+' da manhã ficaram sem fazer'):''); }
+    }
+    if(st.fora && st.s!=='livre') sub+=' · '+st.fora+' fora da faixa';
+    el.style.cssText='grid-column:1/-1;border:1.5px solid '+borda+';border-left:5px solid '+cor+';background:'+fundo+';';
+    el.innerHTML='<div class="mc-sector-icon" style="background:#fff;color:'+cor+';font-weight:900;border:1px solid '+borda+';">'+ic+'</div><div class="mc-sector-info"><div class="mc-sector-title" style="color:'+cor+';">'+tit+'</div><div class="mc-sector-desc">'+sub+'</div></div><span class="mc-sector-arrow">›</span>';
+  });
+}
+function cktAbrir(setor){ _cktEscutar(); _ckt={setor:CKT_SETORES[setor]?setor:'cozinha', aba:'hoje', turno:'', dia:hoje(), relMes:''}; goTo('s-ckt'); renderCkt(); }
+function cktSet(campo, v){ if(campo==='aba'){ _ckt.aba=v; if(v==='hoje') _ckt.dia=hoje(); } else if(campo==='turno') _ckt.turno=v; else if(campo==='dia') _ckt.dia=v; else if(campo==='relMes') _ckt.relMes=v; renderCkt(); }
+Object.assign(window,{cktAbrir, cktSet});
+
+function renderCkt(){
+  const el=document.getElementById('ckt-content'); if(!el) return; const setor=_ckt.setor, adm=window.adminMode===true, S=CKT_SETORES[setor];
+  const tt=document.getElementById('ckt-titulo'); if(tt) tt.textContent='🌡 Temperatura · '+S.nome;
+  if(_ckt.aba==='cfg' && !adm) _ckt.aba='hoje';
+  const abas=[['hoje','Hoje'],['dias','Últimos 30 dias']].concat(adm?[['cfg','⚙️ Configurar']]:[]);
+  let h='<div style="display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:5px;">'+abas.map(a=>'<button onclick="cktSet(\'aba\',\''+a[0]+'\')" style="flex:1;padding:10px 6px;border-radius:9px;border:0;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;background:'+(_ckt.aba===a[0]?'#1e3a8a':'transparent')+';color:'+(_ckt.aba===a[0]?'#fff':'var(--text-secondary)')+';">'+a[1]+'</button>').join('')+'</div>';
+  if(!_cktPronto){ el.innerHTML=h+'<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Carregando…</div>'; return; }
+  el.innerHTML=h+(_ckt.aba==='dias'?_cktTelaDias():(_ckt.aba==='cfg'?_cktTelaCfg():_cktTelaDia(hoje(), true)));
+}
+/* os cartões dos equipamentos de um dia (hoje, ou um dia antigo aberto pelo admin) */
+function _cktTelaDia(dia, ehHoje){
+  const setor=_ckt.setor, c=_cktCfg(setor), st=_cktSit(setor,dia), ts=_cktTurnos(setor,dia), eqs=_cktEquipDia(setor,dia), adm=window.adminMode===true;
+  if(!ts.includes(_ckt.turno)) _ckt.turno=ehHoje?_cktTurnoAgora(setor):ts[0];
+  const turno=_ckt.turno, pode=ehHoje||adm, faltaT=t=>eqs.filter(e=>!_cktLeitura(setor,dia,e.id,t)).length;
+  let h='';
+  if(ehHoje){ const pend=st.s==='parcial'||st.s==='falta';
+    h+='<div class="card" style="margin-bottom:12px;border-left:5px solid '+(st.s==='livre'?'#94a3b8':(pend?'#f59e0b':'#16a34a'))+';background:'+(pend?'#fffbeb':(st.s==='ok'?'#f0fdf4':'#fff'))+';">'+
+      '<div style="display:flex;align-items:center;gap:12px;"><div style="font-size:30px;font-weight:900;color:'+(pend?'#b45309':'#16a34a')+';">'+st.feitos+'<span style="font-size:15px;color:var(--text-muted);font-weight:700;"> / '+st.total+'</span></div>'+
+      '<div style="flex:1;"><div style="font-size:15px;font-weight:800;">'+(st.s==='livre'?'Hoje não tem checklist':(pend?'Falta fazer o checklist de hoje':'Checklist de hoje completo ✓'))+'</div>'+
+      '<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">'+_cktEsc(nomeDiaSemana(_cktDate(dia)))+', '+dia+' · '+(ts.length===2?'2 vezes por dia (manhã e tarde)':'1 vez por dia')+(st.fora?(' · <b style="color:#dc2626;">'+st.fora+' fora da faixa</b>'):'')+'</div></div></div></div>';
+  }
+  if(ts.length===2) h+='<div style="display:flex;gap:8px;margin-bottom:12px;">'+ts.map(t=>{ const f=faltaT(t), on=t===turno; return '<button onclick="cktSet(\'turno\',\''+t+'\')" style="flex:1;padding:12px 8px;border-radius:11px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;border:2px solid '+(on?'#1e3a8a':'var(--border)')+';background:'+(on?'#eff6ff':'#fff')+';color:'+(on?'#1e3a8a':'var(--text-secondary)')+';">'+(t==='m'?'☀️ Manhã':'🌙 Tarde')+'<span style="display:block;font-size:11.5px;font-weight:600;margin-top:2px;color:'+(f?'#b45309':'#16a34a')+';">'+(f?('faltam '+f):'feito ✓')+'</span></button>'; }).join('')+'</div>';
+  if(!eqs.length) return h+_vazio('Nenhum equipamento cadastrado.', adm?'Cadastre em Configurar.':'');
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;">'+eqs.map(e=>{ const r=_cktLeitura(setor,dia,e.id,turno), fora=r&&_cktFora(setor,e,r.t), acs=r&&Array.isArray(r.ac)?r.ac:[];
+    const cor=!r?'#f59e0b':(fora?'#dc2626':'#16a34a'), fundo=!r?'#fffbeb':(fora?'#fef2f2':'#f0fdf4');
+    return '<button '+(pode?('onclick="cktLer(\''+escapeJsStr(e.id)+'\',\''+turno+'\',\''+dia+'\')"'):'disabled')+' style="text-align:left;font:inherit;cursor:'+(pode?'pointer':'default')+';border:1.5px solid '+cor+';border-left:6px solid '+cor+';background:'+fundo+';border-radius:13px;padding:13px 14px;display:flex;align-items:center;gap:12px;min-height:76px;">'+
+      '<span style="font-size:24px;">'+(e.tipo==='freezer'?'❄️':'🧊')+'</span>'+
+      '<span style="flex:1;min-width:0;"><b style="display:block;font-size:14px;line-height:1.25;">'+_cktEsc(e.nome)+'</b>'+
+        (r?('<span style="display:block;font-size:11.5px;color:var(--text-secondary);margin-top:3px;">'+_cktEsc(String(r.h||'').slice(-5))+(r.por?(' · '+_cktEsc(r.por)):'')+(acs.length?(' · <b style="color:#b45309;">AC '+acs.map(a=>_cktAcNum(setor,a)).join(', ')+'</b>'):'')+'</span>')
+          :('<span style="display:block;font-size:12px;font-weight:700;color:#b45309;margin-top:3px;">'+(pode?'toque para informar':'não foi feito')+'</span>'))+'</span>'+
+      (r?('<span style="font-size:21px;font-weight:900;color:'+cor+';white-space:nowrap;">'+_cktNum(r.t)+'°</span>'):'<span style="font-size:20px;color:#f59e0b;">›</span>')+'</button>'; }).join('')+'</div>';
+  h+='<div style="font-size:11.5px;color:var(--text-muted);margin-top:12px;line-height:1.6;">🧊 Refrigeradores: '+_cktFaixa(setor,{tipo:'refri'})+' · ❄️ Freezers: '+_cktFaixa(setor,{tipo:'freezer'})+'. O horário é registrado sozinho.</div>';
+  return h;
+}
+const _cktAcNum=(setor,id)=>{ const i=_cktCfg(setor).acs.findIndex(a=>a.id===id); return i<0?'?':(i+1); };
+
+/* ── informar a temperatura de um equipamento ── */
+function cktLer(eqId, turno, dia){
+  const setor=_ckt.setor, c=_cktCfg(setor), e=c.equip.find(x=>x.id===eqId); if(!e) return; dia=dia||hoje();
+  if(dia!==hoje() && window.adminMode!==true) return;
+  const r=_cktLeitura(setor,dia,eqId,turno), acs=r&&Array.isArray(r.ac)?r.ac:[];
+  document.getElementById('ckt-modal')?.remove();
+  const ov=document.createElement('div'); ov.id='ckt-modal'; ov.dataset.eq=eqId; ov.dataset.turno=turno; ov.dataset.dia=dia; ov.dataset.neg=(r?r.t<0:e.tipo==='freezer')?'1':'';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.onclick=ev=>{ if(ev.target===ov) ov.remove(); };
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:440px;width:100%;max-height:94vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:18px 18px 12px;border-bottom:1px solid var(--border);"><div style="font-size:18px;font-weight:800;">'+(e.tipo==='freezer'?'❄️ ':'🧊 ')+_cktEsc(e.nome)+'</div>'+
+      '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">'+(dia===hoje()?'':('<b style="color:#b45309;">'+dia+'</b> · '))+(turno==='u'?'':(CKT_TURNO[turno]+' · '))+'Faixa certa: '+_cktFaixa(setor,e)+'</div></div>'+
+    '<div style="flex:1;overflow-y:auto;padding:14px 18px;">'+
+      '<label for="ckt-t" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;">Temperatura (°C)</label>'+
+      '<div style="display:flex;gap:8px;align-items:stretch;"><button type="button" id="ckt-sinal" onclick="cktSinal()" aria-label="Trocar entre positivo e negativo" style="width:64px;border-radius:12px;border:2px solid var(--border);background:#f8fafc;font-size:26px;font-weight:900;cursor:pointer;"></button>'+
+        '<input id="ckt-t" type="text" inputmode="decimal" autocomplete="off" value="'+(r?String(Math.abs(r.t)).replace('.',','):'')+'" placeholder="0,0" oninput="cktModalRev()" style="flex:1;min-width:0;padding:12px;border:2px solid var(--border);border-radius:12px;font-size:30px;font-weight:800;text-align:center;font-family:inherit;box-sizing:border-box;">'+
+        '<span style="align-self:center;font-size:20px;font-weight:800;color:var(--text-secondary);">°C</span></div>'+
+      '<div id="ckt-aviso" style="font-size:12.5px;min-height:18px;margin-top:8px;line-height:1.45;"></div>'+
+      '<label style="display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;border:1.5px solid var(--border);border-radius:12px;cursor:pointer;font-size:14px;font-weight:700;"><input type="checkbox" id="ckt-temac" '+(acs.length?'checked':'')+' onchange="cktModalRev()" style="width:22px;height:22px;">Teve ação corretiva (AC)</label>'+
+      '<div id="ckt-acs" style="margin-top:8px;">'+c.acs.filter(a=>!a.off||acs.includes(a.id)).map(a=>'<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;cursor:pointer;font-size:13.5px;line-height:1.35;"><input type="checkbox" class="ckt-ac" value="'+_cktEsc(a.id)+'" '+(acs.includes(a.id)?'checked':'')+' onchange="cktModalRev()" style="width:20px;height:20px;flex:0 0 20px;margin-top:1px;"><span><b>'+_cktAcNum(setor,a.id)+'.</b> '+_cktEsc(a.nome)+'</span></label>').join('')+
+        '<input id="ckt-obs" type="text" value="'+_cktEsc(r&&r.obs||'')+'" placeholder="Observação (o que foi feito)" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;margin-top:2px;"></div>'+
+      (r?('<div style="font-size:11.5px;color:var(--text-muted);margin-top:10px;">Registrado em '+_cktEsc(r.h||'')+(r.por?(' por '+_cktEsc(r.por)):'')+(r.ed?' · corrigido':'')+'</div>'):'')+
+      (r&&window.adminMode===true?'<button onclick="cktExcluir()" style="width:100%;margin-top:10px;background:#fff;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:11px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;">🗑 Excluir este registro</button>':'')+
+    '</div>'+
+    '<div style="padding:12px 18px 16px;border-top:1px solid var(--border);display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="document.getElementById(\'ckt-modal\').remove()">Cancelar</button><button class="btn btn-primary" id="ckt-ok" style="flex:2;margin:0;" onclick="cktSalvar()">Salvar</button></div></div>';
+  document.body.appendChild(ov); cktModalRev(); setTimeout(()=>{ const i=document.getElementById('ckt-t'); if(i){ i.focus(); i.select(); } },60);
+}
+function _cktModalVal(){ const ov=document.getElementById('ckt-modal'); if(!ov) return null; const txt=String(document.getElementById('ckt-t').value||'').trim().replace(/\s/g,'').replace(',','.');
+  if(/^-/.test(txt)) ov.dataset.neg='1'; const n=parseFloat(txt.replace(/^[-+]/,'')); if(!isFinite(n) || !/^[-+]?\d{1,3}(\.\d{1,2})?$/.test(txt)) return null; return Math.round((ov.dataset.neg?-n:n)*10)/10; }
+function cktSinal(){ const ov=document.getElementById('ckt-modal'); if(!ov) return; ov.dataset.neg=ov.dataset.neg?'':'1'; const i=document.getElementById('ckt-t'); i.value=String(i.value).replace(/^[-+]/,''); cktModalRev(); i.focus(); }
+function cktModalRev(){
+  const ov=document.getElementById('ckt-modal'); if(!ov) return; const setor=_ckt.setor, e=_cktCfg(setor).equip.find(x=>x.id===ov.dataset.eq), v=_cktModalVal();
+  const sn=document.getElementById('ckt-sinal'); sn.textContent=ov.dataset.neg?'−':'+'; sn.style.color=ov.dataset.neg?'#2563eb':'#141414'; sn.style.borderColor=ov.dataset.neg?'#93c5fd':'var(--border)'; sn.style.background=ov.dataset.neg?'#eff6ff':'#f8fafc';
+  const fora=v!==null && e && _cktFora(setor,e,v), av=document.getElementById('ckt-aviso'), tem=document.getElementById('ckt-temac');
+  if(fora && !tem.checked && ov.dataset.avisou!==String(v)){ tem.checked=true; ov.dataset.avisou=String(v); }
+  av.innerHTML=v===null?'':(fora?('<b style="color:#dc2626;">⚠ '+_cktNum(v)+' °C está fora da faixa</b> ('+_cktFaixa(setor,e)+'). Marque a ação corretiva.'):('<b style="color:#16a34a;">✓ '+_cktNum(v)+' °C · dentro da faixa</b>'));
+  document.getElementById('ckt-t').style.borderColor=v===null?'var(--border)':(fora?'#dc2626':'#16a34a');
+  document.getElementById('ckt-acs').style.display=tem.checked?'block':'none';
+}
+async function cktSalvar(){
+  const ov=document.getElementById('ckt-modal'); if(!ov) return; const setor=_ckt.setor, c=_cktCfg(setor), eq=ov.dataset.eq, turno=ov.dataset.turno, dia=ov.dataset.dia, e=c.equip.find(x=>x.id===eq), v=_cktModalVal();
+  if(v===null){ alert('Informe a temperatura. Ex.: 3,5'); return; }
+  if(v<-60 || v>60){ alert('Temperatura fora do possível ('+_cktNum(v)+' °C). Confira o número e o sinal.'); return; }
+  const tem=document.getElementById('ckt-temac').checked, ac=tem?[...document.querySelectorAll('#ckt-modal .ckt-ac:checked')].map(i=>i.value):[], obs=tem?(document.getElementById('ckt-obs').value||'').trim():'';
+  if(tem && !ac.length){ alert('Marque qual foi a ação corretiva.'); return; }
+  if(e && _cktFora(setor,e,v) && !ac.length){ alert(_cktNum(v)+' °C está fora da faixa ('+_cktFaixa(setor,e)+').\n\nMarque a ação corretiva que foi tomada.'); return; }
+  const outros=c.acs.find(a=>/^outros?$/i.test(String(a.nome).trim())); if(outros && ac.includes(outros.id) && !obs){ alert('Em "Outros", escreva na observação o que foi feito.'); return; }
+  const ant=_cktLeitura(setor,dia,eq,turno), reg={t:v, h:(dia===hoje()?agora():(dia+' '+agora().slice(-5))), por:_demAutor(), ac, obs, ...(ant?{ed:true, h0:ant.h0||ant.h||''}:{}), ...(dia!==hoje()?{depois:agora()}:{})};
+  const btn=document.getElementById('ckt-ok'); if(btn){ btn.disabled=true; btn.textContent='Salvando…'; }
+  // já aparece na tela, sem esperar o servidor
+  let d=_cktDoc(setor,dia); if(!d){ d={id:setor+'_'+_cktKey(dia), setor, data:dia, l:{}}; _cktDocs.push(d); } d.l=d.l||{}; d.l[eq]={...(d.l[eq]||{}), [turno]:reg};
+  try{ await setDoc(doc(db,'checklistTemp',setor+'_'+_cktKey(dia)), {setor, data:dia, atualizadoEm:agora(), l:{[eq]:{[turno]:reg}}}, {merge:true}); }
+  catch(er){ console.error('checklistTemp salvar', er); alert('Não consegui salvar: '+((er&&er.message)||er)); if(btn){ btn.disabled=false; btn.textContent='Tentar de novo'; } return; }
+  ov.remove(); _cktCartoes(); renderCkt();
+  // segue direto para o próximo que falta naquele turno
+  if(!ant && dia===hoje()){ const eqs=_cktEquipDia(setor,dia), i=eqs.findIndex(x=>x.id===eq), ordem=eqs.slice(i+1).concat(eqs.slice(0,i)), prox=ordem.find(x=>!_cktLeitura(setor,dia,x.id,turno)); if(prox) cktLer(prox.id, turno, dia); }
+}
+/* admin: apaga uma leitura lançada errada (o equipamento volta a aparecer como "falta") */
+async function cktExcluir(){
+  if(window.adminMode!==true) return; const ov=document.getElementById('ckt-modal'); if(!ov) return; const setor=_ckt.setor, eq=ov.dataset.eq, turno=ov.dataset.turno, dia=ov.dataset.dia;
+  const r=_cktLeitura(setor,dia,eq,turno), e=_cktCfg(setor).equip.find(x=>x.id===eq); if(!r) return;
+  if(!confirm('Excluir o registro de '+_cktNum(r.t)+' °C de “'+(e?e.nome:eq)+'” em '+dia+(turno==='u'?'':(' ('+CKT_TURNO[turno].toLowerCase()+')'))+'?\n\nO equipamento volta a aparecer como não feito nesse dia.')) return;
+  const d=_cktDoc(setor,dia); if(d && d.l && d.l[eq]) d.l[eq][turno]=null;
+  try{ await setDoc(doc(db,'checklistTemp',setor+'_'+_cktKey(dia)), {atualizadoEm:agora(), excluidos:arrayUnion({eq, turno, t:r.t, h:r.h||'', por:r.por||'', excluidoEm:agora(), excluidoPor:_demAutor()}), l:{[eq]:{[turno]:null}}}, {merge:true}); }
+  catch(er){ alert('Não consegui excluir: '+((er&&er.message)||er)); return; }
+  ov.remove(); _cktCartoes(); renderCkt();
+}
+Object.assign(window,{cktLer, cktSinal, cktModalRev, cktSalvar, cktExcluir});
+
+/* ── últimos 30 dias: calendário, dias que faltaram e relatório ── */
+const CKT_SIT={ok:['#16a34a','#dcfce7','completo'], parcial:['#b45309','#fef3c7','incompleto'], falta:['#dc2626','#fee2e2','não feito'], livre:['#94a3b8','#f1f5f9','sem checklist'], futuro:['#cbd5e1','#fff','']};
+function _cktTelaDias(){
+  const setor=_ckt.setor, h0=hoje(), dias=[]; for(let i=29;i>=0;i--) dias.push(_cktMais(h0,-i));
+  const sits=dias.map(d=>({d, st:_cktSit(setor,d)})), n=s=>sits.filter(x=>x.st.s===s).length, faltas=sits.filter(x=>x.d!==h0 && (x.st.s==='falta'||x.st.s==='parcial'));
+  const fora=sits.reduce((a,x)=>a+x.st.fora,0);
+  let h='<div class="card" style="margin-bottom:12px;"><div style="display:flex;gap:8px;flex-wrap:wrap;">'+[['ok','completos'],['parcial','incompletos'],['falta','não feitos']].map(k=>'<div style="flex:1;min-width:90px;background:'+CKT_SIT[k[0]][1]+';border-radius:11px;padding:10px 12px;"><div style="font-size:24px;font-weight:900;color:'+CKT_SIT[k[0]][0]+';">'+n(k[0])+'</div><div style="font-size:11.5px;font-weight:600;color:var(--text-secondary);">dias '+k[1]+'</div></div>').join('')+
+    '<div style="flex:1;min-width:90px;background:#f8fafc;border-radius:11px;padding:10px 12px;"><div style="font-size:24px;font-weight:900;color:'+(fora?'#dc2626':'#16a34a')+';">'+fora+'</div><div style="font-size:11.5px;font-weight:600;color:var(--text-secondary);">leituras fora da faixa</div></div></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;"><select id="ckt-rel-per" class="mc-input" style="flex:1;min-width:170px;padding:10px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:14px;">'+_cktPeriodos().map(p=>'<option value="'+p[0]+'">'+p[1]+'</option>').join('')+'</select>'+
+    '<button class="btn btn-primary" style="flex:1;min-width:170px;margin:0;" onclick="cktRelatorio()">📄 Gerar relatório</button></div></div>';
+  // calendário
+  const sem=['D','S','T','Q','Q','S','S'], vazios=_cktDate(dias[0]).getDay();
+  h+='<div class="card" style="margin-bottom:12px;"><div style="font-size:13px;font-weight:800;margin-bottom:9px;">Dia a dia <span style="font-weight:500;color:var(--text-secondary);">· toque num dia para ver</span></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;">'+sem.map(s=>'<div style="text-align:center;font-size:10.5px;font-weight:700;color:var(--text-muted);">'+s+'</div>').join('')+Array(vazios).fill('<div></div>').join('')+
+    sits.map(x=>{ const k=CKT_SIT[x.st.s], on=_ckt.dia===x.d && _ckt.aba==='dias', eh=x.d===h0;
+      return '<button onclick="cktSet(\'dia\',\''+x.d+'\')" title="'+x.d+' · '+k[2]+'" style="font:inherit;cursor:pointer;border-radius:9px;padding:7px 2px;min-height:48px;border:2px solid '+(on?'#1e3a8a':(eh?k[0]:'transparent'))+';background:'+k[1]+';color:'+k[0]+';"><b style="display:block;font-size:14px;">'+x.d.slice(0,2)+'</b><span style="display:block;font-size:9.5px;font-weight:700;">'+(x.st.s==='livre'?'—':(x.st.feitos+'/'+x.st.total))+'</span></button>'; }).join('')+'</div>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--text-secondary);">'+['ok','parcial','falta','livre'].map(k=>'<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:'+CKT_SIT[k][1]+';border:1.5px solid '+CKT_SIT[k][0]+';vertical-align:-1px;margin-right:4px;"></span>'+CKT_SIT[k][2]+'</span>').join('')+'</div></div>';
+  // dias que ficaram faltando
+  h+='<div class="card" style="margin-bottom:12px;"><div style="font-size:13px;font-weight:800;margin-bottom:8px;">Dias que ficaram faltando</div>'+
+    (faltas.length?faltas.slice().reverse().map(x=>'<button onclick="cktSet(\'dia\',\''+x.d+'\')" style="display:flex;width:100%;align-items:center;gap:10px;text-align:left;font:inherit;cursor:pointer;background:#fff;border:0;border-top:1px solid var(--border);padding:9px 2px;"><span style="width:9px;height:9px;border-radius:50%;background:'+CKT_SIT[x.st.s][0]+';"></span><b style="font-size:13.5px;">'+x.d.slice(0,5)+'</b><span style="font-size:12.5px;color:var(--text-secondary);flex:1;">'+_cktEsc(nomeDiaSemana(_cktDate(x.d)))+' · '+(x.st.s==='falta'?'nenhuma leitura feita':('faltaram '+(x.st.total-x.st.feitos)+' de '+x.st.total))+'</span><span style="color:var(--text-muted);">›</span></button>').join('')
+      :'<div style="font-size:13px;color:#16a34a;font-weight:600;">✓ Nenhum dia faltando nos últimos 30 dias.</div>')+'</div>';
+  // o dia escolhido
+  if(_ckt.dia && dias.includes(_ckt.dia)){ const st=_cktSit(setor,_ckt.dia);
+    h+='<div class="card" style="margin-bottom:8px;border-left:5px solid '+CKT_SIT[st.s][0]+';"><div style="font-size:15px;font-weight:800;">'+_ckt.dia+' · '+_cktEsc(nomeDiaSemana(_cktDate(_ckt.dia)))+'</div><div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">'+CKT_SIT[st.s][2]+(st.total?(' · '+st.feitos+' de '+st.total+' leituras'):'')+(window.adminMode===true&&_ckt.dia!==h0?' · como admin, você pode lançar ou corrigir tocando no equipamento':'')+'</div></div>'+_cktTelaDia(_ckt.dia, _ckt.dia===h0); }
+  return h;
+}
+function _cktPeriodos(){ const h0=hoje(), d=_cktDate(h0), l=[['30','Últimos 30 dias']], nm=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  for(let i=0;i<6;i++){ const x=new Date(d.getFullYear(), d.getMonth()-i, 1, 12); l.push([x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'), 'Mês de '+nm[x.getMonth()]+' de '+x.getFullYear()]); } return l; }
+/* relatório no estilo da planilha: um dia por linha, T °C e AC de cada equipamento */
+function cktRelatorio(){
+  const setor=_ckt.setor, c=_cktCfg(setor), S=CKT_SETORES[setor], per=(document.getElementById('ckt-rel-per')||{}).value||'30', h0=hoje(), esc=_cktEsc; let dias=[], titulo='';
+  const MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'], SEM=['dom','seg','ter','qua','qui','sex','sáb'];
+  if(per==='30'){ for(let i=29;i>=0;i--) dias.push(_cktMais(h0,-i)); titulo='Últimos 30 dias · '+dias[0]+' a '+h0; }
+  else { const p=per.split('-'), n=new Date(+p[0], +p[1], 0).getDate(); for(let i=1;i<=n;i++) dias.push(String(i).padStart(2,'0')+'/'+p[1]+'/'+p[0]); titulo=MES[+p[1]-1]+' de '+p[0]; }
+  const kh=_cktKey(h0), eqSet=new Map(); dias.forEach(d=>_cktEquipDia(setor,d).forEach(e=>eqSet.set(e.id,e))); const eqs=c.equip.filter(e=>eqSet.has(e.id));
+  const turnos=['u','m','t'].filter(t=>dias.some(d=>_cktTurnos(setor,d).includes(t) || eqs.some(e=>_cktLeitura(setor,d,e.id,t))));
+  const obsL=[]; let nFora=0, nLeit=0, nAc=0;
+  const lim=e=>e.tipo==='refri'?('&lt; '+_cktNum(c.lim.refri)+' °C'):(e.tipo==='freezer'?('≤ '+_cktNum(c.lim.freezer).replace('-','−')+' °C'):'');
+  const tabela=t=>'<table class="g"><thead><tr><th rowspan="2" class="dia">DIA</th><th rowspan="2" class="hr">HORA</th>'+eqs.map(e=>'<th colspan="2" class="eq">'+esc(e.nome)+'<i>'+lim(e)+'</i></th>').join('')+'<th rowspan="2" class="rs">RESPONSÁVEL</th></tr><tr>'+eqs.map(()=>'<th class="s t1">T °C</th><th class="s">AC</th>').join('')+'</tr></thead><tbody>'+
+    dias.map(d=>{ const st=_cktSit(setor,d), vale=_cktTurnos(setor,d).includes(t), fut=_cktKey(d)>kh, livre=st.s==='livre'||!vale, horas=[], resp=new Set(), ds=_cktDate(d).getDay();
+      const cels=eqs.map(e=>{ const r=_cktLeitura(setor,d,e.id,t), noDia=_cktEquipDia(setor,d).some(x=>x.id===e.id), k=fut?'':(livre||!noDia?' lv':' ft');
+        if(!r) return '<td class="t1'+k+'">'+(fut||livre||!noDia?'':'—')+'</td><td class="'+k.trim()+'"></td>';
+        nLeit++; const fora=_cktFora(setor,e,r.t); if(fora) nFora++; horas.push(String(r.h||'').slice(-5)); if(r.por) resp.add(String(r.por).split(' ')[0]);
+        const acs=(r.ac||[]).map(a=>_cktAcNum(setor,a)); if(acs.length) nAc++; if(r.obs) obsL.push('<b>'+d.slice(0,5)+(t==='u'?'':(' '+CKT_TURNO[t].toLowerCase()))+'</b> · '+esc(e.nome)+': '+esc(r.obs));
+        return '<td class="t1'+(fora?' fo':'')+'">'+_cktNum(r.t).replace('-','−')+'</td><td class="ac">'+acs.map(a=>'<b>'+a+'</b>').join('')+'</td>'; }).join('');
+      horas.sort(); const hr=horas.length?(horas[0]+(horas[horas.length-1]!==horas[0]?('–'+horas[horas.length-1]):'')):'';
+      return '<tr class="'+(ds===0?'dom':'')+'"><td class="dia">'+d.slice(0,2)+(per==='30'?('/'+d.slice(3,5)):'')+' <small>'+SEM[ds]+'</small></td><td class="hr">'+hr+'</td>'+cels+'<td class="rs">'+esc([...resp].join(', '))+'</td></tr>'; }).join('')+'</tbody></table>';
+  const tabs=turnos.map(t=>tabela(t));
+  const sits=dias.filter(d=>_cktKey(d)<=kh).map(d=>_cktSit(setor,d)), q=s=>sits.filter(x=>x.s===s).length, cobr=sits.filter(x=>x.s!=='livre');
+  const esp=cobr.reduce((a,x)=>a+x.total,0), fei=cobr.reduce((a,x)=>a+Math.min(x.feitos,x.total),0), pct=esp?Math.round(fei/esp*100):0;
+  let logo=''; try{ const lg=document.querySelector('.mc-brand-logo'); const bg=lg?getComputedStyle(lg).backgroundImage:''; if(bg && bg!=='none') logo=bg; }catch(e){}
+  const kpi=(v,r,cor)=>'<div style="--c:'+cor+';"><b>'+v+'</b><span>'+r+'</span></div>';
+  const cab='<div class="cab"><div class="lg">'+(logo?'<i style="background-image:'+esc(logo).replace(/&quot;/g,"'")+';"></i>':'')+'<div><b>Monte Castelo</b><span>Panificadora</span></div></div>'+
+    '<div class="tt"><small>Controle de temperatura dos equipamentos</small><b>'+esc(S.nome)+'</b><span>'+esc(titulo)+'</span></div>'+
+    '<div class="cd"><div><span>Código</span><b>PL 04</b></div><div><span>Emitido em</span><b>'+esc(agora())+'</b></div><div><span>Emitido por</span><b>'+esc(_demAutor())+'</b></div></div></div>';
+  const kpis='<div class="kp">'+kpi(pct+'%','checklist cumprido',pct>=95?'#16a34a':(pct>=80?'#d97706':'#dc2626'))+kpi(q('ok')+'<small> / '+cobr.length+'</small>','dias completos','#1e3a8a')+kpi(q('parcial'),'dias incompletos',q('parcial')?'#d97706':'#16a34a')+kpi(q('falta'),'dias não feitos',q('falta')?'#dc2626':'#16a34a')+kpi(nLeit,'leituras feitas','#1e3a8a')+kpi(nFora,'fora da faixa',nFora?'#dc2626':'#16a34a')+kpi(nAc,'ações corretivas',nAc?'#d97706':'#16a34a')+'</div>';
+  const corpo=turnos.map((t,i)=>'<section class="'+(i?'pb':'')+'">'+cab+(i?'':kpis)+(t==='u'?'':('<div class="per"><span class="pl">'+(t==='m'?'☀ Manhã':'☾ Tarde')+'</span></div>'))+tabs[i]+'</section>').join('');
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Controle de temperatura · '+esc(S.nome)+' · '+esc(titulo)+'</title><style>'+
+    '@page{size:A4 landscape;margin:8mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'+
+    'body{font-family:"Segoe UI",Inter,Roboto,Arial,sans-serif;color:#0f172a;margin:0;font-size:9px;background:#fff;}'+
+    '.cab{display:flex;align-items:stretch;border:1px solid #1e3a8a;border-radius:10px;overflow:hidden;margin-bottom:7px;}'+
+    '.cab .lg{display:flex;align-items:center;gap:10px;padding:8px 16px;min-width:200px;background:#fff;}.cab .lg i{display:block;width:78px;height:42px;background:center/contain no-repeat;}'+
+    '.cab .lg b{display:block;font-size:14px;color:#1e3a8a;letter-spacing:.01em;}.cab .lg span{font-size:9px;color:#64748b;letter-spacing:.12em;text-transform:uppercase;}'+
+    '.cab .tt{flex:1;background:#1e3a8a;color:#fff;padding:9px 18px;display:flex;flex-direction:column;justify-content:center;}.tt small{font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.8;}.tt b{font-size:18px;letter-spacing:.01em;line-height:1.2;}.tt span{font-size:10.5px;opacity:.92;margin-top:1px;}'+
+    '.cab .cd{background:#f1f5f9;padding:7px 16px;min-width:190px;display:flex;flex-direction:column;justify-content:center;gap:2px;}.cd div{display:flex;justify-content:space-between;gap:14px;font-size:8.6px;}.cd span{color:#64748b;}.cd b{color:#0f172a;}'+
+    '.kp{display:flex;gap:6px;margin-bottom:7px;}.kp div{flex:1;border:1px solid #e2e8f0;border-left:4px solid var(--c);border-radius:8px;padding:5px 10px 6px;background:#fff;}.kp b{display:block;font-size:17px;line-height:1.15;color:var(--c);}.kp b small{font-size:10px;color:#94a3b8;font-weight:600;}.kp span{font-size:7.6px;color:#64748b;text-transform:uppercase;letter-spacing:.06em;font-weight:600;}'+
+    '.per{margin:0 0 5px;}.pl{display:inline-block;background:#1e3a8a;color:#fff;font-weight:700;font-size:10px;border-radius:99px;padding:3px 13px;letter-spacing:.04em;}'+
+    'table.g{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;border:1px solid #94a3b8;border-radius:8px;overflow:hidden;}'+
+    'table.g th,table.g td{border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;text-align:center;padding:1.6px 1px;height:14.4px;overflow:hidden;white-space:nowrap;}'+
+    'table.g tr>*:last-child{border-right:0;}table.g tbody tr:last-child td{border-bottom:0;}'+
+    'table.g thead th{background:#1e3a8a;color:#fff;font-size:7.3px;line-height:1.2;border-right:1px solid #3b55a8;border-bottom:1px solid #3b55a8;white-space:normal;}'+
+    'th.eq{height:31px;padding:2px 3px!important;}th.eq i{display:block;font-style:normal;font-weight:500;font-size:6.6px;opacity:.8;margin-top:1px;}'+
+    'table.g thead th.s{background:#e8eefb;color:#1e3a8a;font-size:6.8px;height:12px;border-right:1px solid #cbd5e1;border-bottom:1px solid #94a3b8;}'+
+    '.dia{width:44px;}.hr{width:60px;}.rs{width:74px;}td.hr{font-size:7.6px;color:#475569;}td.rs{font-size:7.6px;color:#334155;}'+
+    'td.dia{font-weight:800;color:#1e3a8a;background:#f1f5f9;text-align:left;padding-left:6px!important;}td.dia small{font-weight:500;color:#64748b;font-size:6.8px;}tr.dom td.dia{color:#b45309;}'+
+    'tbody tr:nth-child(even) td{background:#f8fafc;}tbody tr:nth-child(even) td.dia{background:#e9eef5;}'+
+    'td.t1,th.t1{border-left:1.2px solid #94a3b8;}td.t1{font-weight:600;font-size:9px;}'+
+    'td.fo{background:#fee2e2!important;color:#b91c1c;font-weight:800;}td.ft{background:#fff1f2!important;color:#e11d48;}td.lv{background:#eef2f6!important;}'+
+    'td.ac b{display:inline-block;min-width:11px;background:#f59e0b;color:#fff;border-radius:3px;font-size:7px;line-height:10px;margin:0 .5px;padding:0 2px;}'+
+    '.rod{display:flex;gap:7px;margin-top:7px;}.rod>div{border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;font-size:8.4px;line-height:1.55;}.rod .a{flex:1.6;}.rod .b{flex:1;}'+
+    '.rod h4{margin:0;background:#e8eefb;color:#1e3a8a;font-size:8.2px;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;}.rod p{margin:0;padding:5px 10px 6px;}.rod .ac2{columns:2;column-gap:14px;}'+
+    '.rod .ac2 span{display:block;break-inside:avoid;}.rod .ac2 b{display:inline-block;min-width:12px;text-align:center;background:#f59e0b;color:#fff;border-radius:3px;font-size:7.4px;line-height:11px;margin-right:5px;}'+
+    '.lg2 i{display:inline-block;width:16px;height:9px;border-radius:2px;vertical-align:-1px;margin-right:5px;border:1px solid #cbd5e1;}'+
+    '.ass{display:flex;gap:40px;margin-top:22px;padding:0 30px;}.ass div{flex:1;border-top:1px solid #334155;padding-top:3px;text-align:center;font-size:8.2px;color:#475569;}'+
+    '.pe{display:flex;justify-content:space-between;margin-top:8px;font-size:7.4px;color:#94a3b8;}.pb{page-break-before:always;}section{page-break-inside:avoid;}'+
+    '.bar{position:fixed;top:0;left:0;right:0;background:#0f172a;color:#fff;padding:9px 16px;display:flex;align-items:center;gap:12px;font-size:13px;z-index:5;}.bar button{margin-left:auto;padding:8px 18px;font-size:13px;font-weight:700;border-radius:8px;border:0;background:#f59e0b;color:#111;cursor:pointer;}'+
+    '@media screen{body{background:#e2e8f0;padding:62px 18px 24px;}.fl{background:#fff;max-width:1180px;margin:0 auto;padding:18px;border-radius:6px;box-shadow:0 4px 22px rgba(15,23,42,.18);}}@media print{.bar{display:none;}}'+
+    '</style></head><body><div class="bar"><span>Relatório pronto. Na impressão, escolha <b>Paisagem</b> e marque <b>Gráficos de plano de fundo</b> para sair colorido.</span><button onclick="window.print()">🖨 Imprimir / salvar em PDF</button></div><div class="fl">'+
+    corpo+
+    '<div class="rod"><div class="b"><h4>Faixa de temperatura</h4><p class="lg2">Refrigeradores e CR: <b>'+esc(_cktFaixa(setor,{tipo:'refri'}))+'</b><br>Freezer e CC: <b>'+esc(_cktFaixa(setor,{tipo:'freezer'}))+'</b><br>'+
+        '<i style="background:#fee2e2;border-color:#fca5a5;"></i>fora da faixa &nbsp; <i style="background:#fff1f2;border-color:#fecdd3;"></i>não foi feito &nbsp; <i style="background:#eef2f6;"></i>dia sem checklist<br>Horário registrado pelo app no momento da leitura.</p></div>'+
+      '<div class="a"><h4>Ação corretiva (AC)</h4><p class="ac2">'+c.acs.map((a,i)=>'<span><b>'+(i+1)+'</b>'+esc(a.nome)+'</span>').join('')+'</p></div>'+
+      (obsL.length?('<div class="b"><h4>Observações das ações corretivas</h4><p>'+obsL.join('<br>')+'</p></div>'):'')+'</div>'+
+    '<div class="ass"><div>Responsável pelo setor</div><div>Responsável técnico / Qualidade</div></div>'+
+    '<div class="pe"><span>Gerado pelo ProduLog em '+esc(agora())+'</span><span>Monte Castelo Panificadora · PL 04 · Controle de temperatura de equipamentos</span></div></div></body></html>';
+  const w=window.open('', '_blank');
+  if(!w){ alert('O navegador bloqueou a janela do relatório. Permita pop-ups para este site e toque em Gerar de novo.'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+window.cktRelatorio=cktRelatorio;
+
+/* ── configurar (só admin): quantas vezes por dia em cada mês, dias da semana, faixas, equipamentos e ações corretivas ── */
+function _cktTelaCfg(){
+  const setor=_ckt.setor, c=_cktCfg(setor), d=_cktDate(hoje()), nm=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'], sem=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const meses=[]; for(let i=-1;i<=3;i++){ const x=new Date(d.getFullYear(), d.getMonth()+i, 1, 12); meses.push([x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'), nm[x.getMonth()]+' de '+x.getFullYear(), i===0]); }
+  const seg=(val,atual,fn,rot)=>'<button onclick="'+fn+'" style="padding:8px 13px;border-radius:9px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;border:1.5px solid '+(val===atual?'#1e3a8a':'var(--border)')+';background:'+(val===atual?'#1e3a8a':'#fff')+';color:'+(val===atual?'#fff':'var(--text-secondary)')+';">'+rot+'</button>';
+  const tit=t=>'<div style="font-size:14px;font-weight:800;margin-bottom:4px;">'+t+'</div>', sub=t=>'<div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45;">'+t+'</div>';
+  let h='<div class="card" style="margin-bottom:12px;">'+tit('Quantas vezes por dia')+sub('Escolha mês a mês. Com 2 vezes, o checklist é feito de manhã (até 12h) e à tarde.')+
+    meses.map(m=>{ const v=c.vezes[m[0]], at=(v===1||v===2)?v:0; return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border);"><span style="flex:1;min-width:130px;font-size:13.5px;font-weight:'+(m[2]?'800':'600')+';">'+m[1]+(m[2]?' <span style="font-size:11px;color:#1e3a8a;">· este mês</span>':'')+'</span>'+
+      seg(1,at,"cktCfgVezes('"+m[0]+"',1)",'1× por dia')+seg(2,at,"cktCfgVezes('"+m[0]+"',2)",'2× por dia')+seg(0,at,"cktCfgVezes('"+m[0]+"',0)",'padrão ('+c.vezesPadrao+'×)')+'</div>'; }).join('')+
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0 0;border-top:1px solid var(--border);"><span style="flex:1;min-width:130px;font-size:13px;color:var(--text-secondary);">Padrão para os outros meses</span>'+seg(1,c.vezesPadrao,"cktCfgVezes('',1)",'1× por dia')+seg(2,c.vezesPadrao,"cktCfgVezes('',2)",'2× por dia')+'</div></div>';
+  h+='<div class="card" style="margin-bottom:12px;">'+tit('Dias da semana que têm checklist')+sub('Dia desmarcado não é cobrado nem aparece como falta.')+'<div style="display:flex;gap:6px;flex-wrap:wrap;">'+sem.map((s,i)=>seg(true,c.dias.includes(i),'cktCfgDia('+i+')',s)).join('')+'</div></div>';
+  h+='<div class="card" style="margin-bottom:12px;">'+tit('Faixa de temperatura')+sub('Fora da faixa, a leitura fica vermelha e o app pede a ação corretiva.')+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;"><label style="flex:1;min-width:200px;font-size:13px;font-weight:600;">🧊 Refrigerador: abaixo de<br><input type="number" step="0.1" value="'+c.lim.refri+'" onchange="cktCfgLim(\'refri\',this.value)" style="width:110px;padding:9px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:15px;margin-top:5px;"> °C</label>'+
+    '<label style="flex:1;min-width:200px;font-size:13px;font-weight:600;">❄️ Freezer: até (ou mais frio)<br><input type="number" step="0.1" value="'+c.lim.freezer+'" onchange="cktCfgLim(\'freezer\',this.value)" style="width:110px;padding:9px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:15px;margin-top:5px;"> °C</label></div></div>';
+  const lin='display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:7px 0;border-top:1px solid var(--border);', cp='padding:9px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:14px;', bx='width:36px;height:36px;border-radius:9px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:14px;';
+  h+='<div class="card" style="margin-bottom:12px;">'+tit('Equipamentos')+sub('Na ordem em que aparecem no checklist e no relatório.')+
+    c.equip.map((e,i)=>'<div style="'+lin+(e.ate?'opacity:.55;':'')+'"><span style="width:22px;font-size:12px;color:var(--text-muted);">'+(i+1)+'</span><input type="text" value="'+_cktEsc(e.nome)+'" aria-label="Nome do equipamento '+(i+1)+'" onchange="cktCfgEq(\''+e.id+'\',\'nome\',this.value)" style="flex:1 1 220px;min-width:150px;width:auto;'+cp+'">'+
+      '<select aria-label="Tipo" onchange="cktCfgEq(\''+e.id+'\',\'tipo\',this.value)" style="flex:0 0 150px;width:150px;'+cp+'"><option value="refri"'+(e.tipo==='refri'?' selected':'')+'>Refrigerador</option><option value="freezer"'+(e.tipo==='freezer'?' selected':'')+'>Freezer</option><option value="outro"'+(e.tipo==='outro'?' selected':'')+'>Sem faixa</option></select>'+
+      '<button title="Subir" aria-label="Subir" onclick="cktCfgEq(\''+e.id+'\',\'sobe\')" style="'+bx+'"'+(i?'':' disabled')+'>↑</button>'+
+      (e.ate?('<button title="Voltar a usar" onclick="cktCfgEq(\''+e.id+'\',\'volta\')" style="'+bx+'width:auto;padding:0 10px;font-size:12px;">voltar</button>'):('<button title="Tirar do checklist" aria-label="Tirar do checklist" onclick="cktCfgEq(\''+e.id+'\',\'tira\')" style="'+bx+'color:#b91c1c;">✕</button>'))+'</div>'+
+      (e.ate?('<div style="font-size:11px;color:var(--text-muted);margin:-3px 0 4px 29px;">fora do checklist desde '+e.ate+' (o histórico fica guardado)</div>'):'')).join('')+
+    '<button class="btn btn-secondary" style="width:100%;margin:10px 0 0;" onclick="cktCfgEqNovo()">＋ Novo equipamento</button></div>';
+  h+='<div class="card" style="margin-bottom:12px;">'+tit('Ações corretivas (AC)')+sub('O número é o que sai no relatório. Tirar uma ação não apaga o que já foi registrado com ela.')+
+    c.acs.map((a,i)=>'<div style="'+lin+(a.off?'opacity:.55;':'')+'"><b style="width:22px;font-size:13px;">'+(i+1)+'</b><input type="text" value="'+_cktEsc(a.nome)+'" aria-label="Ação corretiva '+(i+1)+'" onchange="cktCfgAc(\''+a.id+'\',\'nome\',this.value)" style="flex:1 1 220px;min-width:150px;width:auto;'+cp+'">'+
+      (a.off?('<button onclick="cktCfgAc(\''+a.id+'\',\'volta\')" style="'+bx+'width:auto;padding:0 10px;font-size:12px;">voltar</button>'):('<button title="Tirar da lista" aria-label="Tirar da lista" onclick="cktCfgAc(\''+a.id+'\',\'tira\')" style="'+bx+'color:#b91c1c;">✕</button>'))+'</div>').join('')+
+    '<button class="btn btn-secondary" style="width:100%;margin:10px 0 0;" onclick="cktCfgAcNova()">＋ Nova ação corretiva</button></div>';
+  return h;
+}
+async function _cktCfgGravar(mud){
+  if(window.adminMode!==true) return; const setor=_ckt.setor, c=_cktCfg(setor);
+  const novo={equip:c.equip, acs:c.acs, vezes:c.vezes, vezesPadrao:c.vezesPadrao, dias:c.dias, lim:c.lim, inicio:c.inicio||_cktInicio(setor), ...mud};
+  _cktCfgDoc={..._cktCfgDoc, setores:{...(_cktCfgDoc.setores||{}), [setor]:novo}}; _cktCartoes(); renderCkt();
+  try{ await setDoc(doc(db,'configuracoes','checklistTemp'), {setores:_cktCfgDoc.setores, atualizadoEm:agora(), por:_demAutor()}); }
+  catch(e){ alert('Não consegui salvar a configuração: '+((e&&e.message)||e)); }
+}
+function cktCfgVezes(mes, v){ const c=_cktCfg(_ckt.setor); if(!mes){ _cktCfgGravar({vezesPadrao:v===2?2:1}); return; } const vz={...c.vezes}; if(v) vz[mes]=v; else delete vz[mes]; _cktCfgGravar({vezes:vz}); }
+function cktCfgDia(i){ const c=_cktCfg(_ckt.setor), l=c.dias.includes(i)?c.dias.filter(x=>x!==i):c.dias.concat(i).sort(); _cktCfgGravar({dias:l}); }
+function cktCfgLim(tipo, v){ const n=parseFloat(String(v).replace(',','.')); if(!isFinite(n)) return; const c=_cktCfg(_ckt.setor); _cktCfgGravar({lim:{...c.lim, [tipo]:n}}); }
+function cktCfgEq(id, campo, v){ const c=_cktCfg(_ckt.setor), l=c.equip.map(e=>({...e})), i=l.findIndex(e=>e.id===id); if(i<0) return; const e=l[i];
+  if(campo==='nome'){ const n=String(v||'').trim(); if(!n) { renderCkt(); return; } e.nome=n; } else if(campo==='tipo') e.tipo=v;
+  else if(campo==='sobe'){ if(!i) return; l.splice(i-1,0,l.splice(i,1)[0]); }
+  else if(campo==='tira'){ if(!confirm('Tirar “'+e.nome+'” do checklist a partir de amanhã?\n\nAs leituras já feitas continuam no histórico e no relatório.')) return; e.ate=hoje(); }
+  else if(campo==='volta'){ delete e.ate; }
+  _cktCfgGravar({equip:l}); }
+function cktCfgEqNovo(){ const nome=(prompt('Nome do novo equipamento:\n\n(Ex.: REFRI 11 (Laticínios))','')||'').trim(); if(!nome) return; const c=_cktCfg(_ckt.setor), tipo=/fre+z|congel/i.test(nome)?'freezer':'refri';
+  _cktCfgGravar({equip:c.equip.concat({id:'e'+Date.now().toString(36), nome, tipo, desde:hoje()})}); }
+function cktCfgAc(id, campo, v){ const c=_cktCfg(_ckt.setor), l=c.acs.map(a=>({...a})), a=l.find(x=>x.id===id); if(!a) return;
+  if(campo==='nome'){ const n=String(v||'').trim(); if(!n){ renderCkt(); return; } a.nome=n; } else if(campo==='tira') a.off=true; else if(campo==='volta') delete a.off;
+  _cktCfgGravar({acs:l}); }
+function cktCfgAcNova(){ const nome=(prompt('Nova ação corretiva:','')||'').trim(); if(!nome) return; const c=_cktCfg(_ckt.setor); _cktCfgGravar({acs:c.acs.concat({id:'a'+Date.now().toString(36), nome})}); }
+Object.assign(window,{cktCfgVezes, cktCfgDia, cktCfgLim, cktCfgEq, cktCfgEqNovo, cktCfgAc, cktCfgAcNova});
+setTimeout(()=>{ try{ _cktEscutar(); }catch(e){ console.error('checklistTemp', e); } }, 2500);
 
 /* ══ PLANTA 3D (admin) ══════════════════════════════════════════════
    Um editor de layout em 3D para planejar uma área da fábrica: a
