@@ -5028,6 +5028,17 @@
     <div style="flex:1;min-height:0;padding:0;overflow:hidden;position:relative;" id="p3-content"></div>
   </div>
 
+  <!-- PERECÍVEIS: estoque em casa e quanto pedir (admin) -->
+  <div class="screen" id="s-per">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand"><div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div><div class="mc-brand-text"><div class="mc-brand-name">Monte Castelo</div><div class="mc-brand-sub">Compras</div></div></div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info"><div class="mc-page-title">🥩 Perecíveis · estoque e pedido</div><div class="mc-page-sub">Controle do admin · não gera solicitação de compra</div></div>
+    </div>
+    <div style="flex:1;padding:16px;background:#e8edf4;overflow-y:auto;"><div id="per-content" style="max-width:1100px;margin:0 auto;"></div></div>
+  </div>
+
   <!-- CHECKLIST DE TEMPERATURA DOS EQUIPAMENTOS -->
   <div class="screen" id="s-ckt">
     <div class="mc-header">
@@ -5161,6 +5172,7 @@
       <div class="mc-divider-v"></div>
       <div class="mc-page-info"><div class="mc-page-title">🛒 Pedidos de Matéria-Prima</div><div class="mc-page-sub">Todos os pedidos · pendentes primeiro</div></div>
       <div class="mc-header-actions">
+        <button class="mc-act-btn-secondary" id="per-btn" onclick="perAbrir()" style="display:none;">🥩 Atualizar estoque</button>
         <button class="mc-act-btn-secondary" onclick="compAbrirConfig()" title="Fornecedores e catálogo">⚙️</button>
       </div>
     </div>
@@ -5818,7 +5830,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='03/12/2026 · 61';
+  var VERSAO='03/12/2026 · 63';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6716,6 +6728,7 @@ function atualizarTela(){
   if(tela==='s-embop-home') renderEmbop();
   if(tela==='s-eqp') renderEqp();
   if(tela==='s-cts') renderCts();
+  if(tela==='s-per'){ const a=document.activeElement; if(!(a && a.closest && a.closest('#per-content') && /INPUT|SELECT/.test(a.tagName))) renderPer(); }
   if(tela==='s-ckt' && !document.getElementById('ckt-modal')) renderCkt();
   if((tela==='s-coz-home'||tela==='s-conf-home') && typeof _cktCartoes==='function') _cktCartoes();
   if(tela==='s-prod-eligo') renderProdEligo();
@@ -10363,6 +10376,147 @@ async function ctsCopiar(){
 }
 window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
 
+
+/* ══ PERECÍVEIS: estoque em casa × quanto pedir (só admin) ══
+   Controle à parte do admin com o auxiliar, aberto pela tela de Pedidos de Matéria-Prima. NÃO gera solicitação de compra.
+   Itens: os mesmos da Análise mensal do simulador (matérias-primas).
+   Rascunho da semana: configuracoes/pereciveis { casa:{cod:{kg,fonte,em,por}}, pedir:{cod:kg}, vinc:{cod:'item do container'|''} }
+   Histórico: coleção pereciveisHist, um documento por pedido salvo. */
+let _perCfg={casa:{}, pedir:{}, vinc:{}}, _perHist=[], _perOuvindo=false, _perPronto=false, _perAba='tabela', _perAberto='', _perGravT=null;
+const _perEsc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _perN=(v,c)=>(Math.round(Number(v||0)*1000)/1000).toLocaleString('pt-BR',{minimumFractionDigits:0, maximumFractionDigits:c==null?1:c});
+const _perK=c=>{ const t=String(c==null?'':c).trim(); return /^\d+$/.test(t)?String(parseInt(t,10)):t; };
+const _perLer=v=>{ const t=String(v==null?'':v).trim().replace(/\s/g,''); if(!t) return null; const n=parseFloat(t.includes(',')?t.replace(/\./g,'').replace(',','.'):t); return isFinite(n)&&n>=0?Math.round(n*1000)/1000:null; };
+function _perEscutar(){
+  if(_perOuvindo) return; _perOuvindo=true;
+  const redesenha=()=>{ _perBotao(); if(document.querySelector('.screen.active')?.id!=='s-per') return; const a=document.activeElement; if(a && a.closest && a.closest('#per-content') && /INPUT|SELECT/.test(a.tagName)) return; renderPer(); };
+  onSnapshot(doc(db,'configuracoes','pereciveis'), snap=>{ try{ if(_perGravT) return; const d=snap.exists()?(snap.data()||{}):{}; _perCfg={casa:d.casa||{}, pedir:d.pedir||{}, vinc:d.vinc||{}}; _perPronto=true; redesenha(); }catch(e){ console.error('pereciveis', e); } }, e=>{ console.error('pereciveis err', e); _perPronto=true; redesenha(); });
+  onSnapshot(collection(db,'pereciveisHist'), snap=>{ try{ _perHist=snap.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0)); redesenha(); }catch(e){ console.error('pereciveisHist', e); } }, e=>console.error('pereciveisHist err', e));
+}
+function _perGravar(){ clearTimeout(_perGravT); _perGravT=setTimeout(async()=>{ _perGravT=null;
+  try{ await setDoc(doc(db,'configuracoes','pereciveis'), {casa:_perCfg.casa, pedir:_perCfg.pedir, vinc:_perCfg.vinc, atualizadoEm:agora(), por:_demAutor()}); const s=document.getElementById('per-salvo'); if(s){ s.textContent='✓ salvo '+agora().slice(-5); } }
+  catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); } }, 700); }
+/* os itens acompanhados: as matérias-primas da Análise mensal, na mesma ordem */
+function _perItens(){ return (_simMensal||[]).filter(x=>x.tipo==='mp' || !x.tipo).map(x=>{ const m=(materiasPrimas||[]).find(q=>_codEq(q.codigo||q.firestoreId, x.chave));
+  return {cod:String(x.chave), k:_perK(x.chave), nome:(m&&m.nome)||('cód '+x.chave), un:String((m&&(m.unidade||m.un))||'kg').toLowerCase()}; }); }
+/* consumo por semana, pelos últimos 4 planos salvos (a mesma conta do simulador) */
+function _perConsumo(){
+  const pls=(planos||[]).filter(p=>(!p.setor||p.setor==='conf') && p.semana).sort((a,b)=>String(b.semana).localeCompare(String(a.semana))).slice(0,4), DIAS=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  const sem=pls.map(rec=>{ const agg={}; DIAS.forEach(d=>((rec.itens||{})[d]||[]).forEach(it=>{ const pac=parseInt(it.qtdPacotes||it.qtd)||0; if(pac<=0) return; const nome=it.nome||it.produtoNome||''; const prod=PRODUTOS.find(p=>p.nome===nome); if(!prod) return; if(!agg[nome]) agg[nome]={produto:prod, pacotes:0}; agg[nome].pacotes+=pac; }));
+    let mp={}; try{ mp=_simExplodir(Object.values(agg)).mp||{}; }catch(e){ console.error('consumo perecíveis', e); }
+    return {semana:rec.semana, mp:Object.values(mp)}; });
+  return {n:sem.length, sem, de:cod=>{ const v=sem.map(s=>{ const m=s.mp.find(x=>_codEq(cod, x.mpCodigo)); return m?m.kg:0; }); return {porSem:v, media:v.length?v.reduce((a,b)=>a+b,0)/v.length:0}; }};
+}
+/* o item do container que corresponde à matéria-prima: o escolhido à mão, ou o de nome igual / parecido */
+function _perItemCont(it){
+  const v=_perCfg.vinc||{}; if(Object.prototype.hasOwnProperty.call(v, it.k)) return (typeof CONTAINER_ITENS!=='undefined' && CONTAINER_ITENS.includes(v[it.k]))?v[it.k]:'';
+  const L=(typeof CONTAINER_ITENS!=='undefined'?CONTAINER_ITENS:[]), n=_normNome(it.nome), pal=t=>_normNome(t).split(/[^A-Z0-9a-z]+/i).filter(w=>w.length>2);
+  let a=L.find(x=>_normNome(x)===n); if(a) return a;
+  a=L.filter(x=>{ const px=pal(x), pn=pal(it.nome); return px.length && pn.length && (px.every(w=>pn.includes(w)) || pn.every(w=>px.includes(w))); });
+  return a.length===1?a[0]:'';
+}
+const _perUltimo=k=>{ for(const h of _perHist){ const i=(h.itens||[]).find(x=>_perK(x.cod)===k && Number(x.pedir)>0); if(i) return {kg:i.pedir, data:h.data}; } return null; };
+/* botão na tela de Pedidos de Matéria-Prima: só o admin vê; na quinta-feira fica em destaque até salvar */
+function _perBotao(){ const b=document.getElementById('per-btn'); if(!b) return; const adm=window.adminMode===true; b.style.display=adm?'':'none'; if(!adm) return;
+  const quinta=new Date().getDay()===4, feito=_perHist.some(h=>h.data===hoje());
+  b.textContent=quinta&&!feito?'🥩 Quinta: atualizar estoque':'🥩 Atualizar estoque'; b.title='Perecíveis: estoque em casa e quanto pedir (controle do admin)';
+  b.style.cssText=(adm?'':'display:none;')+(quinta&&!feito?'background:#f59e0b;color:#111;border-color:#d97706;font-weight:800;':''); }
+function perAbrir(){ if(window.adminMode!==true){ alert('Só o admin.'); return; } _perEscutar(); _perAba='tabela'; goTo('s-per'); renderPer(); }
+function perAba(a){ _perAba=a; renderPer(); }
+Object.assign(window,{perAbrir, perAba});
+
+function renderPer(){
+  const el=document.getElementById('per-content'); if(!el) return; if(window.adminMode!==true){ el.innerHTML=''; return; }
+  const esc=_perEsc, aba=(k,r)=>'<button onclick="perAba(\''+k+'\')" style="flex:1;padding:11px 6px;border-radius:10px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer;background:'+(_perAba===k?'#0f172a':'transparent')+';color:'+(_perAba===k?'#fff':'#475569')+';">'+r+'</button>';
+  let h='<div style="display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:5px;box-shadow:0 1px 3px rgba(15,23,42,.06);">'+aba('tabela','📋 Estoque e pedido')+aba('hist','🗂 Histórico ('+_perHist.length+')')+'</div>';
+  if(!_perPronto){ el.innerHTML=h+'<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Carregando…</div>'; return; }
+  if(_perAba==='hist'){ el.innerHTML=h+_perTelaHist(); return; }
+  const itens=_perItens(), C=_perConsumo(), semNomes=C.sem.map(s=>'S'+String(s.semana).split('-W')[1]);
+  const SIT={urg:['#dc2626','#fef2f2','URGENTE'], ate:['#d97706','#fffbeb','ATENÇÃO'], ok:['#16a34a','#f0fdf4','OK'], nd:['#94a3b8','#f8fafc','SEM DADO']};
+  let totCasa=0, totPedir=0, totMedia=0, semCasa=0, nPedir=0, nUrg=0;
+  const dados=itens.map(it=>{ const c=_perCfg.casa[it.k], casa=c&&typeof c.kg==='number'?c.kg:null, pedir=typeof _perCfg.pedir[it.k]==='number'?_perCfg.pedir[it.k]:null, cs=C.de(it.cod);
+    if(casa===null) semCasa++; else totCasa+=casa; totPedir+=pedir||0; totMedia+=cs.media; if(pedir>0) nPedir++;
+    const cob=casa!==null && cs.media>0?casa/cs.media:null, sit=cob===null?'nd':(cob<1?'urg':(cob<1.5?'ate':'ok')); if(sit==='urg') nUrg++;
+    return {it, c, casa, pedir, cs, cob, sit, ic:_perItemCont(it), ult:_perUltimo(it.k), dep:(casa!==null && cs.media>0 && pedir>0)?(casa+pedir)/cs.media:null}; });
+  const quinta=new Date().getDay()===4, feito=_perHist.find(x=>x.data===hoje());
+  const passo=(n,rot,sub,ok,atual)=>'<div style="flex:1;min-width:150px;display:flex;align-items:center;gap:10px;background:'+(atual?'rgba(245,158,11,.16)':'rgba(255,255,255,.07)')+';border:1px solid '+(atual?'#f59e0b':'rgba(255,255,255,.14)')+';border-radius:12px;padding:10px 12px;">'+
+    '<span style="width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;background:'+(ok?'#22c55e':(atual?'#f59e0b':'rgba(255,255,255,.15)'))+';color:'+(ok||atual?'#0f172a':'#fff')+';">'+(ok?'✓':n)+'</span>'+
+    '<span><b style="display:block;font-size:13px;color:#fff;">'+rot+'</b><span style="font-size:11.5px;color:#cbd5e1;">'+sub+'</span></span></div>';
+  const p1=!semCasa&&itens.length>0, p2=nPedir>0, p3=!!feito&&!p2;
+  const kpi=(v,r,cor)=>'<div style="flex:1;min-width:120px;background:#fff;border-radius:12px;padding:11px 14px;border-bottom:4px solid '+cor+';box-shadow:0 1px 3px rgba(15,23,42,.08);"><div style="font-size:22px;font-weight:900;color:'+cor+';line-height:1.1;">'+v+'</div><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-top:3px;">'+r+'</div></div>';
+  // faixa de cima: o que é, os 3 passos e os botões
+  h+='<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);border-radius:16px;padding:18px;margin-bottom:12px;color:#fff;box-shadow:0 4px 14px rgba(15,23,42,.18);">'+
+    '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:230px;"><div style="font-size:19px;font-weight:900;">'+(feito&&!p2?'✓ Pedido de hoje já salvo':(quinta?'Quinta-feira: dia de atualizar os perecíveis':'Perecíveis · estoque e pedido da semana'))+'</div>'+
+      '<div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;line-height:1.5;">Controle à parte: <b style="color:#fff;">não gera solicitação de compra</b>. <span id="per-salvo" style="color:#86efac;font-weight:700;"></span></div></div>'+
+      '<button onclick="perCarregar()" title="Puxa o saldo do container para os itens que estão lá" style="flex:0 0 auto;background:#f59e0b;color:#0f172a;border:0;border-radius:11px;padding:12px 18px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;">⟳ Carregar do container</button>'+
+      '<button onclick="simAbrirCfgMensal()" title="Escolher os itens (a mesma lista da Análise mensal)" style="flex:0 0 auto;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:11px;padding:12px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;">⚙️ Itens</button></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">'+passo(1,'Estoque em casa',p1?'tudo informado':(semCasa+' de '+itens.length+' sem informar'),p1,!p1)+passo(2,'Definir o pedido',nPedir?(nPedir+' item(ns) · '+_perN(totPedir)+' kg'):'preencha a coluna Pedir',p2,p1&&!p2&&!p3)+passo(3,'Salvar no histórico',p3?'salvo hoje':'guarda o pedido da semana',p3,p1&&p2)+'</div></div>';
+  if(!itens.length){ el.innerHTML=h+_vazio('Nenhum item escolhido.','Toque em ⚙️ Itens para escolher as matérias-primas.'); return; }
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">'+kpi(nUrg,'urgentes (menos de 1 semana)',nUrg?'#dc2626':'#16a34a')+kpi(_perN(totMedia),'consumo por semana (kg)','#475569')+kpi(_perN(totCasa),'em casa (kg)','#0f766e')+kpi(_perN(totPedir),'a pedir (kg)','#1d4ed8')+'</div>';
+  const th='padding:11px 10px;font-size:11px;font-weight:800;letter-spacing:.05em;color:#fff;white-space:nowrap;', td='padding:10px;vertical-align:middle;border-bottom:1px solid #e2e8f0;';
+  const inp='width:104px;padding:10px 9px;border-radius:10px;font:inherit;font-size:16px;font-weight:800;text-align:right;box-sizing:border-box;';
+  const linhas=dados.map((x,i)=>{ const it=x.it, S=SIT[x.sit], fundo=i%2?'#f8fafc':'#fff', bar=x.cob===null?0:Math.min(1,x.cob/2), barD=x.dep===null?0:Math.min(1,x.dep/2);
+    return '<tr style="background:'+fundo+';"><td style="'+td+'border-left:6px solid '+S[0]+';min-width:200px;"><b style="font-size:14px;color:#0f172a;">'+esc(it.nome)+'</b> <span style="font-size:11px;color:#94a3b8;">'+esc(it.cod)+'</span>'+
+        '<div style="font-size:11px;margin-top:4px;"><span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:'+(x.ic?'#d1fae5':'#f1f5f9')+';border-radius:99px;padding:2px 9px 2px 7px;">📦 <select onchange="perVinc(\''+escapeJsStr(it.k)+'\',this.value)" aria-label="Item do container de '+esc(it.nome)+'" style="font:inherit;font-size:11px;font-weight:600;color:'+(x.ic?'#065f46':'#64748b')+';border:0;background:transparent;max-width:190px;width:auto;display:inline-block;height:auto;min-height:0;padding:0;cursor:pointer;"><option value="">não está no container</option>'+
+          (typeof CONTAINER_ITENS!=='undefined'?CONTAINER_ITENS:[]).map(q=>'<option value="'+esc(q)+'"'+(q===x.ic?' selected':'')+'>'+esc(q)+'</option>').join('')+'</select></span></div></td>'+
+      '<td style="'+td+'text-align:right;white-space:nowrap;" title="'+esc(x.cs.porSem.map((v,j)=>semNomes[j]+': '+_perN(v)).join(' · '))+'"><b style="font-size:15px;color:#0f172a;">'+(x.cs.media>0?_perN(x.cs.media):'—')+'</b> <span style="font-size:11px;color:#94a3b8;">'+esc(it.un)+'</span>'+
+        (C.n&&x.cs.media>0?('<div style="font-size:10px;color:#94a3b8;margin-top:2px;">'+x.cs.porSem.map(v=>_perN(v,0)).reverse().join(' · ')+'</div>'):'')+'</td>'+
+      '<td style="'+td+'text-align:center;white-space:nowrap;background:'+(i%2?'#e6f6f1':'#f0fdfa')+';"><input type="text" inputmode="decimal" value="'+(x.casa===null?'':String(x.casa).replace('.',','))+'" placeholder="?" aria-label="Em casa: '+esc(it.nome)+'" onchange="perCasa(\''+escapeJsStr(it.k)+'\',this.value)" style="'+inp+'border:2px solid '+(x.casa===null?'#f59e0b':'#99d5c9')+';background:'+(x.casa===null?'#fffbeb':'#fff')+';color:#0f766e;">'+
+        '<div style="font-size:10px;margin-top:3px;font-weight:600;color:'+(x.casa===null?'#b45309':(x.c.fonte==='container'?'#0f766e':'#64748b'))+';">'+(x.casa!==null?((x.c.fonte==='container'?'📦 container':'✍ manual')+' · '+esc(String(x.c.em||'').slice(0,5)+' '+String(x.c.em||'').slice(-5))):(x.ic?'toque em Carregar':'digite a quantidade'))+'</div></td>'+
+      '<td style="'+td+'min-width:150px;"><div style="display:flex;align-items:center;gap:8px;"><span style="background:'+S[0]+';color:#fff;font-size:10px;font-weight:800;letter-spacing:.04em;border-radius:6px;padding:3px 7px;white-space:nowrap;">'+S[2]+'</span><b style="font-size:13.5px;color:'+S[0]+';white-space:nowrap;">'+(x.cob===null?'':(_perN(x.cob)+' sem'))+'</b></div>'+
+        '<div style="position:relative;height:8px;border-radius:99px;background:#e2e8f0;margin-top:6px;overflow:hidden;" title="A barra cheia equivale a 2 semanas de consumo">'+(barD?'<span style="position:absolute;left:0;top:0;bottom:0;width:'+(barD*100)+'%;background:#93c5fd;"></span>':'')+'<span style="position:absolute;left:0;top:0;bottom:0;width:'+(bar*100)+'%;background:'+S[0]+';"></span></div>'+
+        (x.dep!==null?('<div style="font-size:10.5px;color:#1d4ed8;font-weight:700;margin-top:3px;">com o pedido: '+_perN(x.dep)+' sem</div>'):'')+'</td>'+
+      '<td style="'+td+'text-align:center;white-space:nowrap;background:'+(i%2?'#dbe7fb':'#eff6ff')+';"><input type="text" inputmode="decimal" value="'+(x.pedir===null?'':String(x.pedir).replace('.',','))+'" placeholder="0" aria-label="Pedir: '+esc(it.nome)+'" onchange="perPedir(\''+escapeJsStr(it.k)+'\',this.value)" style="'+inp+'border:2px solid '+(x.pedir>0?'#1d4ed8':'#93c5fd')+';background:#fff;color:#1d4ed8;">'+
+        '<div style="font-size:10px;margin-top:3px;color:#64748b;">'+(x.ult?('último: <b>'+_perN(x.ult.kg)+'</b> em '+esc(String(x.ult.data).slice(0,5))):'sem pedido anterior')+'</div></td></tr>'; }).join('');
+  h+='<div style="background:#fff;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;box-shadow:0 1px 4px rgba(15,23,42,.07);margin-bottom:12px;"><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:760px;"><thead><tr>'+
+    '<th style="'+th+'background:#0f172a;text-align:left;">PRODUTO</th><th style="'+th+'background:#0f172a;text-align:right;">MÉDIA POR SEMANA'+(C.n?('<div style="font-weight:500;font-size:10px;letter-spacing:0;color:#cbd5e1;">'+C.n+' últimos planos · '+semNomes.slice().reverse().join(' · ')+'</div>'):'')+'</th>'+
+    '<th style="'+th+'background:#0f766e;text-align:center;">① EM CASA<div style="font-weight:500;font-size:10px;letter-spacing:0;color:#ccfbf1;">o auxiliar informa</div></th><th style="'+th+'background:#0f172a;text-align:left;">DÁ PARA QUANTO TEMPO</th>'+
+    '<th style="'+th+'background:#1d4ed8;text-align:center;">② PEDIR<div style="font-weight:500;font-size:10px;letter-spacing:0;color:#dbeafe;">você define</div></th></tr></thead><tbody>'+linhas+
+    '<tr style="background:#0f172a;color:#fff;"><td style="padding:12px 10px;font-weight:800;border-left:6px solid #0f172a;">TOTAL · '+itens.length+' itens</td><td style="padding:12px 10px;text-align:right;font-weight:800;">'+_perN(totMedia)+'</td><td style="padding:12px 10px;text-align:center;font-weight:800;color:#5eead4;">'+_perN(totCasa)+(semCasa?('<div style="font-size:10px;color:#fcd34d;font-weight:600;">'+semCasa+' sem informar</div>'):'')+'</td><td></td><td style="padding:12px 10px;text-align:center;font-weight:900;font-size:17px;color:#93c5fd;">'+_perN(totPedir)+'</td></tr></tbody></table></div></div>';
+  if(!C.n) h+='<div style="font-size:12.5px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:9px 12px;margin-bottom:10px;">Ainda não há plano de produção salvo, por isso a média por semana está vazia.</div>';
+  h+='<button onclick="perSalvarHist()" style="width:100%;background:'+(p2?'#16a34a':'#94a3b8')+';color:#fff;border:0;border-radius:13px;padding:15px;font:inherit;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.15);margin-bottom:10px;">③ 💾 Salvar este pedido no histórico'+(p2?(' · '+nPedir+' item(ns), '+_perN(totPedir)+' kg'):'')+'</button>'+
+    '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#475569;background:#fff;border:1px solid #e2e8f0;border-radius:11px;padding:10px 13px;line-height:1.6;">'+
+      ['urg','ate','ok'].map(k=>'<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:'+SIT[k][0]+';vertical-align:-1px;margin-right:5px;"></span><b>'+SIT[k][2]+'</b> '+(k==='urg'?'menos de 1 semana':(k==='ate'?'de 1 a 1,5 semana':'mais de 1,5 semana'))+'</span>').join('')+
+      '<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#93c5fd;vertical-align:-1px;margin-right:5px;"></span>como fica com o pedido</span><span style="flex-basis:100%;color:#94a3b8;">A barra cheia equivale a 2 semanas de consumo. A média vem dos últimos planos de produção salvos (números pequenos = cada semana, da mais antiga à mais nova).</span></div>';
+  el.innerHTML=h;
+}
+function perCasa(k, v){ const n=_perLer(v); const casa={..._perCfg.casa}; if(n===null) delete casa[k]; else casa[k]={kg:n, fonte:'manual', em:agora(), por:_demAutor()}; _perCfg={..._perCfg, casa}; _perGravar(); renderPer(); }
+function perPedir(k, v){ const n=_perLer(v); const pedir={..._perCfg.pedir}; if(n===null) delete pedir[k]; else pedir[k]=n; _perCfg={..._perCfg, pedir}; _perGravar(); renderPer(); }
+function perVinc(k, v){ _perCfg={..._perCfg, vinc:{..._perCfg.vinc, [k]:v||''}}; _perGravar(); renderPer(); }
+function perCarregar(){
+  const itens=_perItens(), casa={..._perCfg.casa}; let n=0; const fora=[];
+  itens.forEach(it=>{ const ic=_perItemCont(it); if(!ic){ fora.push(it.nome); return; } casa[it.k]={kg:Math.round(estoqueAtualItem(ic)*1000)/1000, fonte:'container', item:ic, em:agora(), por:_demAutor()}; n++; });
+  _perCfg={..._perCfg, casa}; _perGravar(); renderPer();
+  alert('✓ '+n+' item(ns) atualizado(s) pelo saldo do container.'+(fora.length?('\n\n'+fora.length+' não estão no container — informe à mão:\n• '+fora.join('\n• ')):''));
+}
+async function perSalvarHist(){
+  if(window.adminMode!==true) return; const itens=_perItens(), C=_perConsumo();
+  const reg=itens.map(it=>{ const c=_perCfg.casa[it.k], cs=C.de(it.cod); return {cod:it.cod, nome:it.nome, un:it.un, casa:c&&typeof c.kg==='number'?c.kg:null, fonte:(c&&c.fonte)||'', media:Math.round(cs.media*1000)/1000, pedir:typeof _perCfg.pedir[it.k]==='number'?_perCfg.pedir[it.k]:0}; });
+  const comPedido=reg.filter(r=>r.pedir>0), semCasa=reg.filter(r=>r.casa===null);
+  if(!comPedido.length && !confirm('Nenhum item tem quantidade em “Pedir”.\n\nSalvar mesmo assim (só o registro do estoque)?')) return;
+  if(!confirm('Salvar no histórico?\n\n'+comPedido.length+' item(ns) com pedido · total '+_perN(comPedido.reduce((a,r)=>a+r.pedir,0))+(semCasa.length?('\n⚠ '+semCasa.length+' item(ns) sem “em casa” informado'):'')+'\n\nIsto NÃO gera solicitação de compra. Depois de salvar, a coluna “Pedir” é zerada para a próxima semana.')) return;
+  try{ await addDoc(collection(db,'pereciveisHist'), {data:hoje(), hora:agora(), ts:Date.now(), por:_demAutor(), planos:C.sem.map(s=>s.semana), itens:reg}); }
+  catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); return; }
+  _perCfg={..._perCfg, pedir:{}}; _perGravar(); _perAba='hist'; _perAberto=''; renderPer(); _perBotao();
+}
+function _perTelaHist(){
+  if(!_perHist.length) return _vazio('Nenhum pedido salvo ainda.','Preencha a tabela e toque em “Salvar este pedido no histórico”.');
+  return _perHist.map(hh=>{ const it=(hh.itens||[]), ped=it.filter(x=>Number(x.pedir)>0), ab=_perAberto===hh.id;
+    return '<div style="background:#fff;border:1px solid #cbd5e1;border-left:6px solid #1d4ed8;border-radius:13px;margin-bottom:10px;overflow:hidden;box-shadow:0 1px 4px rgba(15,23,42,.07);"><button onclick="perVer(\''+hh.id+'\')" style="display:flex;width:100%;align-items:center;gap:12px;text-align:left;font:inherit;background:#fff;border:0;padding:13px 15px;cursor:pointer;">'+
+      '<span style="flex:1;"><b style="font-size:15px;">'+_perEsc(hh.data||'')+'</b> <span style="font-size:12px;color:var(--text-secondary);">· '+_perEsc(nomeDiaSemana(_cktDate(hh.data||hoje())))+' · '+_perEsc(String(hh.hora||'').slice(-5))+' · '+_perEsc(hh.por||'')+'</span>'+
+        '<span style="display:block;font-size:12px;color:var(--text-secondary);margin-top:2px;">'+ped.length+' item(ns) pedidos</span></span>'+
+      '<span style="text-align:right;"><b style="font-size:17px;color:#1e3a8a;">'+_perN(ped.reduce((a,x)=>a+Number(x.pedir),0))+'</b><span style="display:block;font-size:10px;color:var(--text-muted);">total pedido</span></span><span style="color:var(--text-muted);font-size:18px;">'+(ab?'▾':'›')+'</span></button>'+
+      (ab?('<div style="border-top:1px solid var(--border);overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:520px;"><thead><tr style="background:#f8fafc;font-size:11px;color:var(--text-secondary);"><th style="padding:8px 12px;text-align:left;">PRODUTO</th><th style="padding:8px;text-align:right;">MÉDIA/SEM</th><th style="padding:8px;text-align:right;">EM CASA</th><th style="padding:8px 12px;text-align:right;">PEDIDO</th></tr></thead><tbody>'+
+        it.map(x=>'<tr style="border-top:1px solid var(--border);'+(Number(x.pedir)>0?'':'color:var(--text-muted);')+'"><td style="padding:7px 12px;">'+_perEsc(x.nome)+' <span style="font-size:11px;color:var(--text-muted);">'+_perEsc(x.cod)+'</span></td><td style="padding:7px 8px;text-align:right;">'+(x.media?_perN(x.media):'—')+'</td><td style="padding:7px 8px;text-align:right;">'+(x.casa===null||x.casa===undefined?'—':(_perN(x.casa)+(x.fonte==='container'?' 📦':'')))+'</td><td style="padding:7px 12px;text-align:right;font-weight:800;color:'+(Number(x.pedir)>0?'#1e3a8a':'inherit')+';">'+(Number(x.pedir)>0?(_perN(x.pedir)+' '+_perEsc(x.un||'kg')):'—')+'</td></tr>').join('')+'</tbody></table></div>'+
+        '<div style="display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="perCopiar(\''+hh.id+'\')">📋 Copiar a lista do pedido</button><button class="btn btn-secondary" style="flex:0 0 auto;width:auto;margin:0;color:#b91c1c;" onclick="perExcluir(\''+hh.id+'\')">🗑 Excluir</button></div>'):'')+'</div>'; }).join('');
+}
+function perVer(id){ _perAberto=_perAberto===id?'':id; renderPer(); }
+async function perCopiar(id){ const hh=_perHist.find(x=>x.id===id); if(!hh) return; const txt='Pedido de perecíveis · '+hh.data+'\n'+(hh.itens||[]).filter(x=>Number(x.pedir)>0).map(x=>'• '+x.nome+': '+_perN(x.pedir)+' '+(x.un||'kg')).join('\n');
+  try{ await navigator.clipboard.writeText(txt); alert('✓ Lista copiada.'); }catch(e){ prompt('Copie a lista:', txt); } }
+async function perExcluir(id){ if(window.adminMode!==true) return; const hh=_perHist.find(x=>x.id===id); if(!hh || !confirm('Excluir do histórico o pedido de '+hh.data+'?\n\nNão dá para voltar atrás.')) return;
+  try{ await deleteDoc(doc(db,'pereciveisHist',id)); _perHist=_perHist.filter(x=>x.id!==id); renderPer(); }catch(e){ alert('Não consegui excluir: '+((e&&e.message)||e)); } }
+Object.assign(window,{perCasa, perPedir, perVinc, perCarregar, perSalvarHist, perVer, perCopiar, perExcluir});
+setTimeout(()=>{ try{ _perEscutar(); }catch(e){ console.error('pereciveis', e); } }, 2800);
 
 /* ══ CHECKLIST DE TEMPERATURA DOS EQUIPAMENTOS (por setor; hoje: cozinha) ══
    Leituras: coleção checklistTemp, um documento por setor e dia (id setor_aaaammdd):
@@ -22494,6 +22648,7 @@ onSnapshot(doc(db,'configuracoes','simAnaliseMensal'), snap=>{
     const d=snap.data()||{};
     if(Array.isArray(d.itens)) _simMensal=d.itens;
     if(document.querySelector('.screen.active')?.id==='s-sim' && typeof renderSim==='function') renderSim();
+    if(document.querySelector('.screen.active')?.id==='s-per' && typeof renderPer==='function') renderPer();
   }catch(e){ console.error('config análise mensal',e); }
 });
 function simFiltrarMP(v){ const q=_normNome(v||''); document.querySelectorAll('.sim-mp-row').forEach(function(r){ const t=r.getAttribute('data-s')||''; r.style.display=(!q||t.indexOf(q)>=0)?'':'none'; }); }
@@ -23252,6 +23407,7 @@ function _cpCss(){
 }
 function renderCompras(){
   const el=document.getElementById('comp-hub-content'); if(!el) return;
+  try{ _perBotao(); }catch(e){}
   _cpLigar(el,'s-compras');
   const clP='cp'+(_cpTema==='escuro'?' escuro':'');
   if(!comprasFornecedores.length){
@@ -46720,7 +46876,7 @@ function _simCfgAviso(txt, cor){
 // redesenhar nunca pode derrubar o salvamento
 function _simCfgRedesenhar(){
   try{ simCfgRender(); }catch(e){ console.error('simCfgRender',e); }
-  try{ if(typeof renderSim==='function' && document.querySelector('.screen.active')?.id==='s-sim') renderSim(); }
+  try{ if(typeof renderSim==='function' && document.querySelector('.screen.active')?.id==='s-sim') renderSim(); if(typeof renderPer==='function' && document.querySelector('.screen.active')?.id==='s-per') renderPer(); }
   catch(e){ console.error('renderSim',e); }
 }
 
