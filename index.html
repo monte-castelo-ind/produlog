@@ -363,7 +363,9 @@
 
   /* Largura total: opção do aparelho (rodapé da tela inicial). Vence a faixa
      de 600px do tablet porque tem seletor mais específico. */
-  body.mc-largura-total .app-frame {
+  body.mc-largura-total .app-frame,
+  body:has(#s-mapa.active) .app-frame,
+  body:has(#s-planta3d.active) .app-frame {
     max-width: 100% !important;
     width: 100% !important;
     box-shadow: none !important;
@@ -3597,6 +3599,14 @@
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
+      <button class="mc-sector-card" style="border-left:4px solid #f59e0b;margin-bottom:10px;" onclick="mapaAbrir()">
+        <div class="mc-sector-icon" style="background:#fef3c7;">🗺</div>
+        <div class="mc-sector-info">
+          <div class="mc-sector-title">Mapa rápido das câmaras</div>
+          <div class="mc-sector-desc">Versão simples para o tablet: procurar o produto, arrastar a caixa, riscar e anotar</div>
+        </div>
+        <span class="mc-sector-arrow">›</span>
+      </button>
       <button class="mc-sector-card" style="border-left:4px solid #7c3aed;margin-bottom:10px;" onclick="p3Abrir()">
         <div class="mc-sector-icon" style="background:#ede9fe;">🧊</div>
         <div class="mc-sector-info">
@@ -5028,6 +5038,17 @@
     <div style="flex:1;min-height:0;padding:0;overflow:hidden;position:relative;" id="p3-content"></div>
   </div>
 
+  <!-- MAPA RÁPIDO DAS CÂMARAS (2D, tablet) -->
+  <div class="screen" id="s-mapa">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand"><div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div></div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info"><div class="mc-page-title">🗺 Mapa rápido das câmaras</div><div class="mc-page-sub">Procure o produto, arraste a caixa e encaixe</div></div>
+    </div>
+    <div style="flex:1;padding:10px 12px;background:#e8edf4;overflow-y:auto;"><div id="mapa-content"></div></div>
+  </div>
+
   <!-- PERECÍVEIS: estoque em casa e quanto pedir (admin) -->
   <div class="screen" id="s-per">
     <div class="mc-header">
@@ -5830,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='03/12/2026 · 63';
+  var VERSAO='07/12/2026 · 65';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6728,6 +6749,7 @@ function atualizarTela(){
   if(tela==='s-embop-home') renderEmbop();
   if(tela==='s-eqp') renderEqp();
   if(tela==='s-cts') renderCts();
+  if(tela==='s-mapa' && !_mapa.acao && !document.getElementById('mapa-res')?.innerHTML && document.activeElement?.id!=='mapa-busca') renderMapa();
   if(tela==='s-per'){ const a=document.activeElement; if(!(a && a.closest && a.closest('#per-content') && /INPUT|SELECT/.test(a.tagName))) renderPer(); }
   if(tela==='s-ckt' && !document.getElementById('ckt-modal')) renderCkt();
   if((tela==='s-coz-home'||tela==='s-conf-home') && typeof _cktCartoes==='function') _cktCartoes();
@@ -10377,6 +10399,190 @@ async function ctsCopiar(){
 window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
 
 
+/* ══ MAPA RÁPIDO DAS CÂMARAS (2D, para tablet no chão de fábrica) ══
+   Versão simples da organização das câmaras: escolhe a câmara, procura o produto, e ele vira uma caixa (60 × 40 cm)
+   com o nome, que se arrasta com o dedo e encaixa na grade. Dá para riscar e pôr notas em cima do mapa.
+   Não depende de estoque. Guardado em configuracoes/mapaCamaras → { cams:{ <câmara>:{ cx:[{id,cod,nome,tipo,x,z,r,n}], notas:[{id,x,z,t}], riscos:[{c,p:[x,z,x,z…]}] } } } */
+const MAPA_CX={l:0.6, p:0.4}, MAPA_PASSO=0.1, MAPA_ACX='x:mapa-cam';
+let _mapa={cam:'', dados:{}, sel:'', ferr:'mover', cor:'#dc2626', busca:'', vb:null, lista:false, hist:[], ouvindo:false, pronto:false, gravT:null, rev:'', ptrs:new Map(), acao:null};
+const _mpEsc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _mpR=v=>Math.round(v*100)/100, _mpSnap=v=>Math.round(v/MAPA_PASSO)*MAPA_PASSO;
+function _mapaCams(){ const R={}; P3_CAM_COMODOS.forEach(r=>{ const o=R[r[0]]||(R[r[0]]={nome:r[0], rects:[]}); o.rects.push({x1:r[1], z1:r[2], x2:r[1]+r[3], z2:r[2]+r[4]}); });
+  return Object.values(R).map(o=>{ o.x1=Math.min(...o.rects.map(q=>q.x1)); o.x2=Math.max(...o.rects.map(q=>q.x2)); o.z1=Math.min(...o.rects.map(q=>q.z1)); o.z2=Math.max(...o.rects.map(q=>q.z2)); o.area=o.rects.reduce((a,q)=>a+(q.x2-q.x1)*(q.z2-q.z1),0); return o; }); }
+const _mapaCam=()=>_mapaCams().find(c=>c.nome===_mapa.cam)||_mapaCams()[0];
+function _mapaD(){ const d=_mapa.dados[_mapa.cam]||(_mapa.dados[_mapa.cam]={}); d.cx=Array.isArray(d.cx)?d.cx:[]; d.notas=Array.isArray(d.notas)?d.notas:[]; d.riscos=Array.isArray(d.riscos)?d.riscos:[]; return d; }
+const _mapaDim=b=>(b.r?{w:MAPA_CX.p, d:MAPA_CX.l}:{w:MAPA_CX.l, d:MAPA_CX.p});
+function _mapaPode(){ if(window.adminMode===true) return true; const s=_mapa.setor||''; return !!s && ((_acxCfg[s]||[]).includes(MAPA_ACX)); }
+function _mapaEscutar(){ if(_mapa.ouvindo) return; _mapa.ouvindo=true;
+  onSnapshot(doc(db,'configuracoes','mapaCamaras'), snap=>{ try{ const d=snap.exists()?(snap.data()||{}):{}; _mapa.pronto=true;
+      if(d.rev && d.rev===_mapa.rev) return; if(_mapa.gravT || _mapa.acao) return;                       // o eco do próprio salvamento, ou a pessoa está mexendo agora
+      _mapa.dados=d.cams||{}; if(document.querySelector('.screen.active')?.id==='s-mapa') renderMapa(); }catch(e){ console.error('mapaCamaras', e); } }, e=>{ console.error('mapaCamaras err', e); _mapa.pronto=true; });
+}
+function _mapaGravar(){ const cam=_mapa.cam; clearTimeout(_mapa.gravT); const st=document.getElementById('mapa-salvo'); if(st) st.textContent='salvando…';
+  _mapa.gravT=setTimeout(async()=>{ _mapa.gravT=null; const d=_mapa.dados[cam]||{}; _mapa.rev=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    try{ await setDoc(doc(db,'configuracoes','mapaCamaras'), {rev:_mapa.rev, atualizadoEm:agora(), por:_demAutor(), cams:{[cam]:{cx:d.cx||[], notas:d.notas||[], riscos:d.riscos||[], em:agora(), por:_demAutor()}}}, {merge:true});
+      const s2=document.getElementById('mapa-salvo'); if(s2) s2.textContent='✓ salvo '+agora().slice(-5); }
+    catch(e){ const s2=document.getElementById('mapa-salvo'); if(s2) s2.textContent='⚠ não salvou'; alert('Não consegui salvar o mapa: '+((e&&e.message)||e)); } }, 800); }
+/* guarda o estado antes de cada mudança, para o Desfazer */
+function _mapaAntes(){ _mapa.hist.push({cam:_mapa.cam, d:JSON.stringify(_mapaD())}); if(_mapa.hist.length>40) _mapa.hist.shift(); }
+function mapaDesfazer(){ const h=_mapa.hist.pop(); if(!h){ return; } _mapa.dados[h.cam]=JSON.parse(h.d); _mapa.cam=h.cam; _mapa.sel=''; _mapaGravar(); renderMapa(); }
+function mapaAbrir(){
+  _mapa.setor=_acxSetorDaTela(_navTelaAtual()) || (window.adminMode===true?'':String(window.setorAtual||''));
+  if(!_mapaPode()){ alert('O mapa das câmaras não está liberado para este setor.'); return; }
+  _mapaEscutar(); try{ _p3Escutar(); }catch(e){}                                                           // as cores por classe são as mesmas da Planta 3D
+  if(!_mapa.cam) _mapa.cam=_mapaCams()[0].nome; _mapa.sel=''; _mapa.ferr='mover'; _mapa.busca=''; _mapa.vb=null; _mapa.lista=false;
+  goTo('s-mapa'); renderMapa();
+}
+function mapaCam(n){ _mapa.cam=n; _mapa.sel=''; _mapa.vb=null; _mapa.busca=''; renderMapa(); }
+function mapaFerr(f){ _mapa.ferr=(_mapa.ferr===f?'mover':f); _mapa.sel=''; renderMapa(); }
+function mapaCor(c){ _mapa.cor=c; _mapa.ferr='riscar'; renderMapa(); }
+function mapaZoom(k){ const C=_mapaCam(); if(!k || !_mapa.vb){ _mapa.vb=null; } else { const v=_mapa.vb, cx=v.x+v.w/2, cz=v.y+v.h/2, w=Math.min(60,Math.max(1.6,v.w*k)), h=w*(v.h/v.w); _mapa.vb={x:cx-w/2, y:cz-h/2, w, h}; } _mapaDesenhar(); }
+function mapaLista(){ _mapa.lista=!_mapa.lista; renderMapa(); }
+Object.assign(window,{mapaAbrir, mapaCam, mapaFerr, mapaCor, mapaZoom, mapaLista, mapaDesfazer});
+
+/* produtos para a busca: cadastro da confeitaria e da quadra, mais o que já apareceu na produção */
+function _mapaProdutos(){ const m=new Map(), poe=(cod,nome)=>{ if(!nome) return; const k=_normNome(nome); if(!m.has(k)) m.set(k,{cod:String(cod||''), nome}); else if(!m.get(k).cod && cod) m.get(k).cod=String(cod); };
+  try{ _carregTodosProdutos().forEach(p=>poe(p.cod,p.nome)); }catch(e){} try{ _laProdutosUnicos().forEach(p=>poe(p.cod,p.nome)); }catch(e){}
+  return [...m.values()].map(p=>{ let t='outro'; try{ t=_ajRefTipoProduto(p.cod); }catch(e){} return {...p, tipo:t==='pao'?'pao':'salgado'}; }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')); }
+const _mapaCorDe=b=>{ try{ return _p3ClsDe(b.cod||'', b.nome, b.tipo).cor; }catch(e){ return '#94a3b8'; } };
+const _mapaClaro=h=>{ const n=parseInt(String(h).replace('#',''),16); return (0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))>150; };
+/* a caixa cabe ali? (inteira dentro da câmara e sem ficar em cima de outra) */
+function _mapaDentro(C,x,z,w,d){ const e=0.01, pts=[[x+e,z+e],[x+w-e,z+e],[x+e,z+d-e],[x+w-e,z+d-e],[x+w/2,z+d/2]]; return pts.every(p=>C.rects.some(q=>p[0]>=q.x1 && p[0]<=q.x2 && p[1]>=q.z1 && p[1]<=q.z2)); }
+function _mapaBate(b, lista){ const A=_mapaDim(b), e=0.01; return lista.some(o=>{ if(o.id===b.id) return false; const B=_mapaDim(o); return b.x<o.x+B.w-e && b.x+A.w>o.x+e && b.z<o.z+B.d-e && b.z+A.d>o.z+e; }); }
+/* o próximo lugar livre: ao lado da caixa de referência, seguindo a fileira; senão varre a câmara de cima para baixo */
+function _mapaVaga(C, ref, r){ const D=_mapaD(), dim=r?{w:MAPA_CX.p,d:MAPA_CX.l}:{w:MAPA_CX.l,d:MAPA_CX.p}, livre=(x,z)=>_mapaDentro(C,x,z,dim.w,dim.d) && !_mapaBate({id:'?',x,z,r},D.cx);
+  if(ref){ const R=_mapaDim(ref); let ini=ref;                                   // o começo da fileira: a caixa mais à esquerda encostada na mesma linha
+    for(let k=0;k<200;k++){ const ant=D.cx.find(o=>o!==ini && Math.abs(o.z-ini.z)<0.02 && Math.abs(o.x+_mapaDim(o).w-ini.x)<0.02); if(!ant) break; ini=ant; }
+    const t=[[ref.x+R.w,ref.z],[ini.x,ref.z+R.d],[ref.x,ref.z+R.d],[ref.x-dim.w,ref.z],[ref.x,ref.z-dim.d]].map(p=>[_mpR(p[0]),_mpR(p[1])]).find(p=>livre(p[0],p[1])); if(t) return {x:t[0], z:t[1]}; }
+  const m=0.1; for(let z=C.z1+m; z<=C.z2-dim.d; z=_mpR(z+0.1)) for(let x=C.x1+m; x<=C.x2-dim.w; x=_mpR(x+0.1)) if(livre(_mpR(x),_mpR(z))) return {x:_mpR(x), z:_mpR(z)};
+  return {x:_mpR(C.x1+0.1), z:_mpR(C.z1+0.1)}; }
+function mapaAdd(cod, nome, tipo){
+  const C=_mapaCam(), D=_mapaD(); nome=String(nome||'').trim(); if(!nome) return; _mapaAntes();
+  const ref=D.cx.find(b=>b.id===_mapa.sel) || [...D.cx].reverse().find(b=>_normNome(b.nome)===_normNome(nome)) || D.cx[D.cx.length-1], r=ref?ref.r:0, v=_mapaVaga(C, ref, r);
+  const b={id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), cod:String(cod||''), nome, tipo:tipo||'outro', x:v.x, z:v.z, r:r?1:0, n:(ref&&_normNome(ref.nome)===_normNome(nome)&&ref.n)||0};
+  D.cx.push(b); _mapa.sel=b.id; _mapa.busca=''; _mapa.ferr='mover'; _mapaGravar(); renderMapa();
+}
+function mapaAddLivre(){ const t=(_mapa.busca||'').trim(); if(t) mapaAdd('', t.toUpperCase(), 'outro'); }
+function mapaMaisUma(){ const D=_mapaD(), b=D.cx.find(x=>x.id===_mapa.sel); if(b) mapaAdd(b.cod, b.nome, b.tipo); }
+function mapaGirar(){ const D=_mapaD(), b=D.cx.find(x=>x.id===_mapa.sel); if(!b) return; _mapaAntes(); b.r=b.r?0:1; _mapaGravar(); renderMapa(); }
+function mapaAlt(k){ const D=_mapaD(), b=D.cx.find(x=>x.id===_mapa.sel); if(!b) return; _mapaAntes(); b.n=Math.max(0,Math.min(20,(parseInt(b.n)||0)+k)); _mapaGravar(); renderMapa(); }
+function mapaApagar(){ const D=_mapaD(); if(!_mapa.sel) return; _mapaAntes(); D.cx=D.cx.filter(x=>x.id!==_mapa.sel); D.notas=D.notas.filter(x=>x.id!==_mapa.sel); _mapa.dados[_mapa.cam]=D; _mapa.sel=''; _mapaGravar(); renderMapa(); }
+function mapaNotaEditar(){ const D=_mapaD(), n=D.notas.find(x=>x.id===_mapa.sel); if(!n) return; const t=prompt('Texto da observação:', n.t); if(t===null) return; _mapaAntes(); if(!t.trim()) D.notas=D.notas.filter(x=>x!==n); else n.t=t.trim().slice(0,160); _mapa.dados[_mapa.cam]=D; _mapaGravar(); renderMapa(); }
+function mapaLimparRiscos(){ const D=_mapaD(); if(!D.riscos.length) return; if(!confirm('Apagar todos os rabiscos desta câmara?\n\nAs caixas e as observações ficam.')) return; _mapaAntes(); D.riscos=[]; _mapaGravar(); renderMapa(); }
+function mapaLimparTudo(){ const D=_mapaD(); if(!confirm('Esvaziar o mapa da '+_mapa.cam+'?\n\nSaem as '+D.cx.length+' caixas, as observações e os rabiscos. (Dá para desfazer logo depois.)')) return; _mapaAntes(); _mapa.dados[_mapa.cam]={cx:[],notas:[],riscos:[]}; _mapa.sel=''; _mapaGravar(); renderMapa(); }
+function mapaBusca(v){ _mapa.busca=v; _mapaResultados(); }
+Object.assign(window,{mapaAdd, mapaAddLivre, mapaMaisUma, mapaGirar, mapaAlt, mapaApagar, mapaNotaEditar, mapaLimparRiscos, mapaLimparTudo, mapaBusca});
+
+function renderMapa(){
+  const el=document.getElementById('mapa-content'); if(!el) return; if(!_mapaPode()){ el.innerHTML=''; return; }
+  const C=_mapaCam(); _mapa.cam=C.nome; const D=_mapaD(), cams=_mapaCams(), F=_mapa.ferr;
+  const bt=(on,fn,rot,tit,extra)=>'<button onclick="'+fn+'" title="'+(tit||'')+'" style="flex:0 0 auto;min-height:46px;padding:0 14px;border-radius:12px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;white-space:nowrap;border:2px solid '+(on?'#f59e0b':'#cbd5e1')+';background:'+(on?'#f59e0b':'#fff')+';color:'+(on?'#0f172a':'#334155')+';'+(extra||'')+'">'+rot+'</button>';
+  let h='<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;">'+cams.map(c=>{ const n=((_mapa.dados[c.nome]||{}).cx||[]).length, on=c.nome===C.nome;
+      return '<button onclick="mapaCam(\''+escapeJsStr(c.nome)+'\')" style="flex:0 0 auto;min-height:50px;padding:6px 16px;border-radius:13px;font:inherit;cursor:pointer;border:2px solid '+(on?'#0f172a':'#cbd5e1')+';background:'+(on?'#0f172a':'#fff')+';color:'+(on?'#fff':'#334155')+';"><b style="display:block;font-size:15px;">'+_mpEsc(c.nome.replace('Câmara fria','Câmara'))+'</b><span style="font-size:11px;opacity:.75;">'+(n?(n+' caixa'+(n>1?'s':'')):'vazia')+'</span></button>'; }).join('')+'</div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">'+
+    '<div style="position:relative;flex:1 1 280px;min-width:230px;"><input id="mapa-busca" type="search" autocomplete="off" value="'+_mpEsc(_mapa.busca)+'" placeholder="🔍  Procurar produto (nome ou código)" oninput="mapaBusca(this.value)" onfocus="mapaBusca(this.value)" style="width:100%;box-sizing:border-box;height:50px;padding:0 16px;border-radius:13px;border:2px solid #0f172a;font:inherit;font-size:16px;font-weight:600;background:#fff;">'+
+      '<div id="mapa-res" style="position:absolute;left:0;right:0;top:54px;z-index:30;"></div></div>'+
+    bt(F==='riscar',"mapaFerr('riscar')",'✏️ Riscar','Desenhar com o dedo em cima do mapa')+
+    (F==='riscar'?['#dc2626','#1d4ed8','#0f172a'].map(c=>'<button onclick="mapaCor(\''+c+'\')" aria-label="Cor do risco" style="flex:0 0 auto;width:40px;height:40px;border-radius:50%;cursor:pointer;background:'+c+';border:4px solid '+(_mapa.cor===c?'#f59e0b':'#fff')+';box-shadow:0 0 0 1px #cbd5e1;"></button>').join(''):'')+
+    bt(F==='nota',"mapaFerr('nota')",'📝 Observação','Toque no mapa onde a observação vai ficar')+
+    bt(F==='borracha',"mapaFerr('borracha')",'🧽 Borracha','Toque num rabisco ou observação para apagar')+
+    bt(false,'mapaDesfazer()','↶ Desfazer','Volta a última mudança',_mapa.hist.length?'':'opacity:.45;')+
+    bt(_mapa.lista,'mapaLista()','📋 Lista ('+D.cx.length+')','O que tem nesta câmara')+'</div>';
+  const dica=F==='riscar'?'Desenhe com o dedo. Toque em ✏️ Riscar de novo para voltar a mexer nas caixas.':(F==='nota'?'Toque no ponto do mapa onde quer deixar a observação.':(F==='borracha'?'Toque num rabisco ou numa observação para apagar.':(D.cx.length?'Arraste a caixa com o dedo. Toque nela para girar, repetir ou apagar.':'Procure um produto acima: ele entra como uma caixa de 60 × 40 cm.')));
+  h+='<div style="min-height:58px;display:flex;align-items:center;margin-bottom:6px;"><div id="mapa-dica" style="font-size:13px;font-weight:600;color:'+(F==='mover'?'#475569':'#b45309')+';padding:0 2px;">'+(F==='mover'?'':'● ')+dica+'</div><div id="mapa-acoes" style="max-width:100%;"></div></div>'+
+    '<div style="position:relative;background:#fff;border:2px solid '+(F==='mover'?'#cbd5e1':'#f59e0b')+';border-radius:16px;overflow:hidden;">'+
+    '<svg id="mapa-svg" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:calc(100vh - 300px);min-height:380px;touch-action:none;user-select:none;-webkit-user-select:none;background:#eef2f7;cursor:'+(F==='riscar'?'crosshair':'default')+';"></svg>'+
+
+    '<div style="position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;">'+[['mapaZoom(0.7)','＋'],['mapaZoom(1.43)','－'],['mapaZoom(0)','⤢']].map(z=>'<button onclick="'+z[0]+'" style="width:46px;height:46px;border-radius:12px;border:2px solid #cbd5e1;background:#fff;font-size:20px;font-weight:800;cursor:pointer;">'+z[1]+'</button>').join('')+'</div>'+
+    '<div style="position:absolute;left:10px;bottom:8px;font-size:11.5px;color:#475569;background:rgba(255,255,255,.85);border-radius:8px;padding:3px 9px;pointer-events:none;">'+_mpEsc(C.nome)+' · '+_mpR(C.x2-C.x1).toLocaleString('pt-BR')+' × '+_mpR(C.z2-C.z1).toLocaleString('pt-BR')+' m · <span id="mapa-salvo" style="font-weight:700;color:#16a34a;"></span></div>'+
+    '</div>';
+  if(_mapa.lista){ const ag={}; D.cx.forEach(b=>{ const k=_normNome(b.nome); const o=ag[k]||(ag[k]={b, pos:0, cx:0, semAlt:0}); o.pos++; if(b.n>0) o.cx+=b.n; else o.semAlt++; });
+    const L=Object.values(ag).sort((a,b)=>a.b.nome.localeCompare(b.b.nome,'pt-BR'));
+    h+='<div style="background:#fff;border:2px solid #cbd5e1;border-radius:16px;padding:14px 16px;margin-top:10px;"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><b style="flex:1;font-size:15px;">📋 O que está na '+_mpEsc(C.nome)+'</b>'+
+      '<button onclick="mapaLimparRiscos()" style="border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">Apagar rabiscos</button><button onclick="mapaLimparTudo()" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:9px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">Esvaziar a câmara</button></div>'+
+      (L.length?L.map(o=>'<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #e2e8f0;font-size:14px;"><span style="width:16px;height:16px;border-radius:4px;background:'+_mapaCorDe(o.b)+';border:1px solid rgba(0,0,0,.2);"></span><b style="flex:1;">'+_mpEsc(o.b.nome)+' <span style="font-weight:500;font-size:11.5px;color:#94a3b8;">'+_mpEsc(o.b.cod)+'</span></b><span style="color:#334155;font-weight:700;">'+o.pos+' posição(ões)'+(o.cx?(' · '+o.cx+' caixas'+(o.semAlt?' +':'')):'')+'</span></div>').join(''):'<div style="font-size:13px;color:#64748b;">Nenhuma caixa nesta câmara ainda.</div>')+
+      (D.notas.length?('<div style="margin-top:10px;font-size:12px;font-weight:800;color:#64748b;">OBSERVAÇÕES</div>'+D.notas.map(n=>'<div style="font-size:13.5px;padding:5px 0;">📝 '+_mpEsc(n.t)+'</div>').join('')):'')+'</div>'; }
+  el.innerHTML=h; _mapaDesenhar(); _mapaLigar(); if(_mapa.busca) _mapaResultados();
+}
+function _mapaResultados(){
+  const box=document.getElementById('mapa-res'); if(!box) return; const q=_normNome(_mapa.busca||'').trim(), D=_mapaD();
+  const linha=(p,rec)=>'<button onclick="mapaAdd(\''+escapeJsStr(p.cod)+'\',\''+escapeJsStr(p.nome)+'\',\''+(p.tipo||'outro')+'\')" style="display:flex;width:100%;align-items:center;gap:12px;text-align:left;font:inherit;background:#fff;border:0;border-top:1px solid #e2e8f0;padding:0 14px;min-height:52px;cursor:pointer;"><span style="width:26px;height:18px;border-radius:4px;background:'+_mapaCorDe(p)+';border:1px solid rgba(0,0,0,.2);flex:0 0 26px;"></span><b style="flex:1;font-size:15px;">'+_mpEsc(p.nome)+'</b><span style="font-size:12px;color:#94a3b8;">'+(rec?'usado aqui · ':'')+_mpEsc(p.cod)+'</span><span style="font-size:20px;color:#f59e0b;font-weight:900;">＋</span></button>';
+  let itens=[], rec=false;
+  if(!q){ if(document.activeElement && document.activeElement.id==='mapa-busca'){ const vis=new Set(); [...D.cx].reverse().forEach(b=>{ const k=_normNome(b.nome); if(!vis.has(k) && vis.size<6){ vis.add(k); itens.push(b); } }); rec=true; } if(!itens.length){ box.innerHTML=''; return; } }
+  else { const pal=q.split(/\s+/).filter(Boolean); itens=_mapaProdutos().filter(p=>{ const t=_normNome(p.nome+' '+p.cod); return pal.every(w=>t.includes(w)); }).sort((a,b)=>(_normNome(a.nome).startsWith(q)?0:1)-(_normNome(b.nome).startsWith(q)?0:1)).slice(0,8); }
+  box.innerHTML='<div style="background:#fff;border:2px solid #0f172a;border-radius:13px;overflow:hidden;box-shadow:0 10px 28px rgba(15,23,42,.25);max-height:60vh;overflow-y:auto;">'+(rec?'<div style="font-size:11px;font-weight:800;color:#64748b;padding:8px 14px 6px;letter-spacing:.05em;">JÁ USADOS NESTA CÂMARA</div>':'')+itens.map(p=>linha(p,rec)).join('')+
+    (q?('<button onclick="mapaAddLivre()" style="display:block;width:100%;text-align:left;font:inherit;background:#f8fafc;border:0;border-top:1px solid #e2e8f0;padding:0 14px;min-height:48px;cursor:pointer;font-size:13.5px;color:#334155;">'+(itens.length?'':'Nenhum produto encontrado. ')+'＋ Criar uma caixa escrita “<b>'+_mpEsc(_mapa.busca.trim().toUpperCase())+'</b>”</button>'):'')+'</div>';
+}
+/* o nome dentro da caixa, quebrado em linhas para caber */
+function _mapaTexto(nome, w, d){ const pal=String(nome||'').split(/\s+/).filter(Boolean);
+  for(const fs of [0.1,0.088,0.076,0.066,0.058,0.052]){ const max=Math.max(3,Math.floor((w-0.06)/(fs*0.66))), linhas=[]; let l='', ok=true;
+    pal.forEach(p=>{ if(p.length>max) ok=false; const t=l?l+' '+p:p; if(t.length<=max) l=t; else { if(l) linhas.push(l); l=p; } }); if(l) linhas.push(l);
+    if(ok && linhas.length*fs*1.1<=d-0.06) return {fs, linhas}; }
+  const fs=0.06, max=Math.max(3,Math.floor((w-0.06)/(fs*0.66))), nl=Math.max(1,Math.floor((d-0.06)/(fs*1.1))), linhas=[]; let l='';
+  pal.forEach(p=>{ p=p.slice(0,max); const t=l?l+' '+p:p; if(t.length<=max) l=t; else { linhas.push(l); l=p; } }); if(l) linhas.push(l); return {fs, linhas:linhas.slice(0,nl)}; }
+function _mapaDesenhar(){
+  const svg=document.getElementById('mapa-svg'); if(!svg) return; const C=_mapaCam(), D=_mapaD(), box=svg.getBoundingClientRect(), asp=(box.width||900)/(box.height||500);
+  if(!_mapa.vb){ const m=0.5; let w=C.x2-C.x1+2*m, hh=C.z2-C.z1+2*m; if(w/hh<asp) w=hh*asp; else hh=w/asp; _mapa.vb={x:(C.x1+C.x2)/2-w/2, y:(C.z1+C.z2)/2-hh/2, w, h:hh}; }
+  else { _mapa.vb.h=_mapa.vb.w/asp; }
+  const v=_mapa.vb; svg.setAttribute('viewBox', v.x+' '+v.y+' '+v.w+' '+v.h);
+  let s='<defs><pattern id="mapa-g" width="0.2" height="0.2" patternUnits="userSpaceOnUse"><path d="M0.2 0H0V0.2" fill="none" stroke="#dbe3ee" stroke-width="0.008"/></pattern><pattern id="mapa-g2" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#c3cfdf" stroke-width="0.014"/></pattern></defs>';
+  s+=C.rects.map(q=>'<rect x="'+q.x1+'" y="'+q.z1+'" width="'+(q.x2-q.x1)+'" height="'+(q.z2-q.z1)+'" fill="#0f172a" stroke="#0f172a" stroke-width="0.24" stroke-linejoin="miter"/>').join('');
+  s+=C.rects.map(q=>'<rect x="'+q.x1+'" y="'+q.z1+'" width="'+(q.x2-q.x1)+'" height="'+(q.z2-q.z1)+'" fill="#ffffff"/><rect x="'+q.x1+'" y="'+q.z1+'" width="'+(q.x2-q.x1)+'" height="'+(q.z2-q.z1)+'" fill="url(#mapa-g)"/><rect x="'+q.x1+'" y="'+q.z1+'" width="'+(q.x2-q.x1)+'" height="'+(q.z2-q.z1)+'" fill="url(#mapa-g2)"/>').join('');
+  // portas que encostam nesta câmara
+  P3_CAM_PORTAS.forEach(p=>{ const h=p[0], x=p[1], z=p[2], L=p[3], perto=C.rects.some(q=>h?((Math.abs(z-q.z1)<0.06||Math.abs(z-q.z2)<0.06) && x>q.x1-0.1 && x<q.x2+0.1):((Math.abs(x-q.x1)<0.06||Math.abs(x-q.x2)<0.06) && z>q.z1-0.1 && z<q.z2+0.1)); if(!perto) return;
+    s+=h?('<rect x="'+(x-L/2)+'" y="'+(z-0.13)+'" width="'+L+'" height="0.26" fill="#fbbf24"/><text x="'+x+'" y="'+(z+0.045)+'" font-size="0.14" font-weight="800" text-anchor="middle" fill="#0f172a">PORTA</text>')
+        :('<rect x="'+(x-0.13)+'" y="'+(z-L/2)+'" width="0.26" height="'+L+'" fill="#fbbf24"/><text transform="translate('+(x+0.045)+' '+z+') rotate(-90)" font-size="0.14" font-weight="800" text-anchor="middle" fill="#0f172a">PORTA</text>'); });
+  // caixas
+  s+=D.cx.map(b=>{ const dm=_mapaDim(b), cor=_mapaCorDe(b), claro=_mapaClaro(cor), sel=b.id===_mapa.sel, ruim=_mapaBate(b,D.cx)||!_mapaDentro(C,b.x,b.z,dm.w,dm.d), tx=_mapaTexto(b.nome, dm.w, dm.d-(b.n>0?0.07:0)), y0=dm.d/2-(tx.linhas.length-1)*tx.fs*1.1/2-(b.n>0?0.035:0);
+    return '<g class="mapa-cx" data-id="'+b.id+'" transform="translate('+b.x+' '+b.z+')" style="cursor:grab;"><rect x="0.012" y="0.012" width="'+(dm.w-0.024)+'" height="'+(dm.d-0.024)+'" rx="0.025" fill="'+cor+'" stroke="'+(sel?'#f59e0b':(ruim?'#dc2626':'rgba(15,23,42,.55)'))+'" stroke-width="'+(sel?0.045:(ruim?0.03:0.012))+'"'+(ruim&&!sel?' stroke-dasharray="0.06 0.04"':'')+'/>'+
+      tx.linhas.map((l,i)=>'<text x="'+(dm.w/2)+'" y="'+(y0+i*tx.fs*1.1)+'" font-size="'+tx.fs+'" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="'+(claro?'#0f172a':'#fff')+'" style="pointer-events:none;font-family:Inter,system-ui,Arial,sans-serif;">'+_mpEsc(l)+'</text>').join('')+
+      (b.n>0?('<text x="'+(dm.w/2)+'" y="'+(dm.d-0.07)+'" font-size="0.062" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+(claro?'#0f172a':'#fff')+'" opacity=".85" style="pointer-events:none;">'+b.n+' de altura</text>'):'')+'</g>'; }).join('');
+  // rabiscos e observações por cima
+  s+=D.riscos.map((r,i)=>{ const p=r.p||[]; let d=''; for(let k=0;k<p.length;k+=2) d+=(k?'L':'M')+p[k]+' '+p[k+1]; return '<path class="mapa-rs" data-i="'+i+'" d="'+d+'" fill="none" stroke="'+(r.c||'#dc2626')+'" stroke-width="0.05" stroke-linecap="round" stroke-linejoin="round" style="'+(_mapa.ferr==='borracha'?'cursor:pointer;':'pointer-events:none;')+'"/>'+(_mapa.ferr==='borracha'?'<path class="mapa-rs" data-i="'+i+'" d="'+d+'" fill="none" stroke="transparent" stroke-width="0.35" style="cursor:pointer;"/>':''); }).join('');
+  s+=D.notas.map(n=>{ const linhas=[], pal=String(n.t||'').split(/\s+/); let l=''; pal.forEach(p=>{ const t=l?l+' '+p:p; if(t.length<=22) l=t; else { if(l) linhas.push(l); l=p; } }); if(l) linhas.push(l); const fs=0.11, w=Math.max(0.5,Math.min(22,Math.max(...linhas.map(x=>x.length)))*fs*0.58+0.16), hh=linhas.length*fs*1.2+0.12, sel=n.id===_mapa.sel;
+    return '<g class="mapa-nt" data-id="'+n.id+'" transform="translate('+n.x+' '+n.z+')" style="cursor:grab;"><rect x="0" y="0" width="'+w+'" height="'+hh+'" rx="0.04" fill="#fef08a" stroke="'+(sel?'#f59e0b':'#ca8a04')+'" stroke-width="'+(sel?0.04:0.015)+'"/>'+linhas.map((t,i)=>'<text x="0.08" y="'+(0.06+fs*0.6+i*fs*1.2)+'" font-size="'+fs+'" font-weight="700" dominant-baseline="central" fill="#422006" style="pointer-events:none;font-family:Inter,system-ui,Arial,sans-serif;">'+_mpEsc(t)+'</text>').join('')+'</g>'; }).join('');
+  s+='<path id="mapa-vivo" d="" fill="none" stroke="'+_mapa.cor+'" stroke-width="0.05" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"/>';
+  svg.innerHTML=s; _mapaAcoes();
+}
+/* a barra do que está selecionado (caixa ou observação) */
+function _mapaAcoes(){ const el=document.getElementById('mapa-acoes'); if(!el) return; const D=_mapaD(), b=D.cx.find(x=>x.id===_mapa.sel), n=D.notas.find(x=>x.id===_mapa.sel);
+  const bt=(fn,rot,cor)=>'<button onclick="'+fn+'" style="min-height:46px;padding:0 15px;border-radius:12px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer;white-space:nowrap;background:'+(cor||'rgba(255,255,255,.14)')+';color:'+(cor==='#f59e0b'?'#0f172a':'#fff')+';">'+rot+'</button>';
+  const dc=document.getElementById('mapa-dica'); if(dc) dc.style.display=(b||n)?'none':'';
+  if(!b && !n){ el.innerHTML=''; return; }
+  el.innerHTML='<div style="display:flex;gap:6px;align-items:center;background:#0f172a;border-radius:14px;padding:5px 6px;max-width:100%;overflow-x:auto;"><span style="color:#fff;font-size:13px;font-weight:700;padding:0 8px;max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+_mpEsc(b?b.nome:'Observação')+'</span>'+
+    (b?(bt('mapaMaisUma()','＋ Mais uma','#f59e0b')+bt('mapaGirar()','↻ Girar')+'<span style="display:flex;align-items:center;gap:2px;background:rgba(255,255,255,.14);border-radius:12px;padding:0 4px;">'+bt('mapaAlt(-1)','−','transparent')+'<span style="color:#fff;font-size:13px;font-weight:700;min-width:74px;text-align:center;">'+(b.n>0?(b.n+' de altura'):'altura ?')+'</span>'+bt('mapaAlt(1)','＋','transparent')+'</span>')
+      :bt('mapaNotaEditar()','✎ Editar texto','#f59e0b'))+bt('mapaApagar()','🗑 Apagar','#b91c1c')+'</div>'; }
+/* toques no mapa: arrastar caixa/observação, riscar, pôr observação, borracha, mover o mapa e dar zoom com dois dedos */
+function _mapaLigar(){
+  const svg=document.getElementById('mapa-svg'); if(!svg) return;
+  const pt=e=>{ const m=svg.getScreenCTM(); if(!m) return {x:0,z:0}; const p=svg.createSVGPoint(); p.x=e.clientX; p.y=e.clientY; const q=p.matrixTransform(m.inverse()); return {x:q.x, z:q.y}; };
+  const P=_mapa.ptrs; P.clear(); _mapa.acao=null;
+  svg.onpointerdown=e=>{ const r=document.getElementById('mapa-res'); if(r && r.innerHTML){ r.innerHTML=''; const i=document.getElementById('mapa-busca'); if(i) i.blur(); }
+    try{ svg.setPointerCapture(e.pointerId); }catch(er){} P.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(P.size===2){ const a=[...P.values()]; if(_mapa.acao && _mapa.acao.t==='risco') _mapa.acao=null; _mapa.acao={t:'pinca', d0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y), vb:{..._mapa.vb}, c:pt({clientX:(a[0].x+a[1].x)/2, clientY:(a[0].y+a[1].y)/2})}; return; }
+    const p=pt(e), D=_mapaD(), F=_mapa.ferr, g=e.target.closest?e.target.closest('.mapa-cx,.mapa-nt'):null, rs=e.target.closest?e.target.closest('.mapa-rs'):null;
+    if(F==='riscar'){ _mapa.acao={t:'risco', p:[_mpR(p.x),_mpR(p.z)]}; return; }
+    if(F==='borracha'){ if(rs){ _mapaAntes(); D.riscos.splice(+rs.dataset.i,1); _mapaGravar(); _mapaDesenhar(); } else if(g && g.classList.contains('mapa-nt')){ _mapaAntes(); D.notas=D.notas.filter(n=>n.id!==g.dataset.id); _mapa.dados[_mapa.cam]=D; _mapaGravar(); _mapaDesenhar(); } return; }
+    if(F==='nota' && !g){ const t=prompt('Observação neste ponto do mapa:',''); P.clear(); if(t && t.trim()){ _mapaAntes(); const n={id:'n'+Date.now().toString(36), x:_mpR(p.x), z:_mpR(p.z), t:t.trim().slice(0,160)}; D.notas.push(n); _mapa.sel=n.id; _mapa.ferr='mover'; _mapaGravar(); } renderMapa(); return; }
+    if(g){ const ehN=g.classList.contains('mapa-nt'), o=(ehN?D.notas:D.cx).find(x=>x.id===g.dataset.id); if(!o) return; _mapa.sel=o.id; _mapa.acao={t:'arrasta', o, ehN, dx:p.x-o.x, dz:p.z-o.z, x0:o.x, z0:o.z, mexeu:false, g}; _mapaAcoes();
+      svg.querySelectorAll('.mapa-cx>rect,.mapa-nt>rect').forEach(r2=>{ if(r2.getAttribute('stroke')==='#f59e0b'){ r2.setAttribute('stroke','rgba(15,23,42,.55)'); r2.setAttribute('stroke-width','0.012'); } }); const rr=g.querySelector('rect'); rr.setAttribute('stroke','#f59e0b'); rr.setAttribute('stroke-width','0.045'); g.parentNode.appendChild(g); return; }
+    _mapa.acao={t:'pan', x:e.clientX, y:e.clientY, vb:{..._mapa.vb}, mexeu:false};
+  };
+  svg.onpointermove=e=>{ if(!P.has(e.pointerId)) return; P.set(e.pointerId,{x:e.clientX,y:e.clientY}); const A=_mapa.acao; if(!A) return;
+    if(A.t==='pinca' && P.size>=2){ const a=[...P.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1, k=Math.min(4,Math.max(0.25,A.d0/d)), w=Math.min(60,Math.max(1.6,A.vb.w*k)), hh=w*(A.vb.h/A.vb.w), fx=(A.c.x-A.vb.x)/A.vb.w, fz=(A.c.z-A.vb.y)/A.vb.h; _mapa.vb={x:A.c.x-fx*w, y:A.c.z-fz*hh, w, h:hh}; svg.setAttribute('viewBox',_mapa.vb.x+' '+_mapa.vb.y+' '+_mapa.vb.w+' '+_mapa.vb.h); return; }
+    const p=pt(e);
+    if(A.t==='risco'){ const n=A.p.length; if(Math.hypot(p.x-A.p[n-2], p.z-A.p[n-1])>0.04){ A.p.push(_mpR(p.x),_mpR(p.z)); let d=''; for(let k=0;k<A.p.length;k+=2) d+=(k?'L':'M')+A.p[k]+' '+A.p[k+1]; const v=document.getElementById('mapa-vivo'); if(v) v.setAttribute('d',d); } return; }
+    if(A.t==='arrasta'){ let x=p.x-A.dx, z=p.z-A.dz; if(!A.ehN){ x=_mpSnap(x); z=_mpSnap(z); } x=_mpR(x); z=_mpR(z); if(x!==A.o.x || z!==A.o.z){ if(!A.mexeu){ A.o.x=A.x0; A.o.z=A.z0; _mapaAntes(); A.mexeu=true; } A.o.x=x; A.o.z=z; A.g.setAttribute('transform','translate('+x+' '+z+')'); } return; }
+    if(A.t==='pan'){ const box=svg.getBoundingClientRect(), k=A.vb.w/box.width; if(Math.abs(e.clientX-A.x)+Math.abs(e.clientY-A.y)>4) A.mexeu=true; _mapa.vb={...A.vb, x:A.vb.x-(e.clientX-A.x)*k, y:A.vb.y-(e.clientY-A.y)*k}; svg.setAttribute('viewBox',_mapa.vb.x+' '+_mapa.vb.y+' '+_mapa.vb.w+' '+_mapa.vb.h); } };
+  const solta=e=>{ P.delete(e.pointerId); const A=_mapa.acao; if(!A) return; if(A.t==='pinca'){ if(P.size<2) _mapa.acao=null; return; } _mapa.acao=null; const D=_mapaD();
+    if(A.t==='risco'){ if(A.p.length>=4){ _mapaAntes(); D.riscos.push({c:_mapa.cor, p:A.p}); _mapaGravar(); } _mapaDesenhar(); return; }
+    if(A.t==='arrasta'){ if(A.mexeu) _mapaGravar(); _mapaDesenhar(); return; }
+    if(A.t==='pan' && !A.mexeu && _mapa.sel){ _mapa.sel=''; _mapaDesenhar(); } };
+  svg.onpointerup=solta; svg.onpointercancel=solta;
+  svg.onwheel=e=>{ e.preventDefault(); const p=pt(e), v=_mapa.vb, k=e.deltaY>0?1.15:0.87, w=Math.min(60,Math.max(1.6,v.w*k)), hh=w*(v.h/v.w), fx=(p.x-v.x)/v.w, fz=(p.z-v.y)/v.h; _mapa.vb={x:p.x-fx*w, y:p.z-fz*hh, w, h:hh}; svg.setAttribute('viewBox',_mapa.vb.x+' '+_mapa.vb.y+' '+_mapa.vb.w+' '+_mapa.vb.h); };
+}
+window._mapaEstado=()=>({cam:_mapa.cam, sel:_mapa.sel, ferr:_mapa.ferr, d:JSON.parse(JSON.stringify(_mapaD())), hist:_mapa.hist.length});
+
 /* ══ PERECÍVEIS: estoque em casa × quanto pedir (só admin) ══
    Controle à parte do admin com o auxiliar, aberto pela tela de Pedidos de Matéria-Prima. NÃO gera solicitação de compra.
    Itens: os mesmos da Análise mensal do simulador (matérias-primas).
@@ -12250,7 +12456,8 @@ const ACX_EXTRAS=[
   {id:'x:emb-plano', nome:'Plano da Embalagem',      ic:'🗓️', grupo:'Embalagem', desc:'O que embalar em cada dia da semana, com o andamento', abrir:"embPlanoAbrir()"},
   {id:'x:exp-dia',   nome:'Liberado no dia',         ic:'📋', grupo:'Expedição', desc:'Tudo o que a expedição lançou num dia, por horário', abrir:"expDiaAbrir()"},
   {id:'x:p3-adm',    nome:'Planta 3D · Cozinha',       ic:'🧊', grupo:'Planta 3D', desc:'Cozinha, dispensa, freezers e escritórios: o setor cria os próprios layouts', abrir:"p3AbrirSetor('adm')"},
-  {id:'x:p3-cam',    nome:'Planta 3D · Câmaras frias', ic:'🧊', grupo:'Planta 3D', desc:'As câmaras frias da produção: o setor cria os próprios layouts', abrir:"p3AbrirSetor('cam')"}
+  {id:'x:p3-cam',    nome:'Planta 3D · Câmaras frias', ic:'🧊', grupo:'Planta 3D', desc:'As câmaras frias da produção: o setor cria os próprios layouts', abrir:"p3AbrirSetor('cam')"},
+  {id:'x:mapa-cam',  nome:'Mapa rápido das câmaras',   ic:'🗺', grupo:'Planta 3D', desc:'Versão simples para o tablet: procurar o produto, arrastar a caixa, riscar e anotar', abrir:"mapaAbrir()"}
 ];
 const ACX_MENUS=/^s-adm-(hub|g-[\w-]+|cadastros)$/;       // telas que são só menu do admin
 const ACX_FORA=['s-adm-g-setores'];                        // entrar nos setores não é "tela a liberar"
@@ -12278,7 +12485,7 @@ function _acxCatalogo(){
       const m=oc.match(/goTo(?:Admin)?\('(s-[\w-]+)'\)/);
       if(m && ACX_FORA.includes(m[1])) return;
       if(m && ACX_MENUS.test(m[1])){ if(!vistos.has(m[1])){ vistos.add(m[1]); ler(m[1], nome); } return; }   // é um menu: entra nele
-      if(/senha/i.test(nome) || /acxAbrirGestao|sairAdmin|prodEligoAbrir|p3Abrir|ctsAdmin/.test(oc)) return;
+      if(/senha/i.test(nome) || /acxAbrirGestao|sairAdmin|prodEligoAbrir|p3Abrir|mapaAbrir|ctsAdmin/.test(oc)) return;
       const id='a:'+_acxSlug((grupo?grupo+'/':'')+nome);
       if(itens.some(x=>x.id===id)) return;
       itens.push({id, nome, grupo:grupo||'Painel do admin', ic:((b.querySelector('.mc-sector-icon, .hb-icon')||{}).textContent||'•').trim(),
