@@ -5851,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='08/12/2026 · 68';
+  var VERSAO='08/12/2026 · 69';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -26576,6 +26576,7 @@ onSnapshot(collection(db,'ajustesAbertos'), snap=>{
     if(t==='s-la-ajustes') renderLaAjustes();
     if(t==='s-la-resumo') renderLaResumo();
     if(t==='s-la-dias') renderLaDias();
+    if(document.getElementById('la-rec') && typeof _laRecPintar==='function') _laRecPintar();
     _laBadge();
   }catch(e){ console.error('ajustesAbertos snap',e); }
 });
@@ -28285,6 +28286,82 @@ window.laPedirSenhaAdmin=laPedirSenhaAdmin;
 
 /* Limpa TUDO: importados, lançados à mão e os que o app lançou no ELIGO.
    Não desfaz nada no ERP — é só aqui dentro. */
+/* ── APAGADOS E RECUPERAÇÃO ───────────────────────────────────────
+   "Limpar" não destrói mais: o ajuste é copiado para a coleção ajustesApagados (com quem e quando)
+   e só então sai de ajustesAbertos. Fica fora de todas as contas, mas dá para consultar e restaurar.
+   Para o que foi apagado ANTES desta versão não existe cópia; o que dá para reconstruir são as
+   liberações que nasceram de uma solicitação aprovada, porque a solicitação continua guardada. */
+let laApagados=[];
+onSnapshot(collection(db,'ajustesApagados'), snap=>{ try{ laApagados=snap.docs.map(d=>({arqId:d.id, ...d.data()})).sort((a,b)=>(b.apagadoTs||0)-(a.apagadoTs||0));
+  if(document.getElementById('la-rec')) _laRecPintar(); if(document.querySelector('.screen.active')?.id==='s-la-ajustes') renderLaAjustes(); }catch(e){ console.error('ajustesApagados', e); } }, e=>console.error('ajustesApagados err', e));
+async function _laArquivar(a, motivo){ const {firestoreId, ...dados}=a;
+  await addDoc(collection(db,'ajustesApagados'), {...dados, idOriginal:firestoreId||'', apagadoEm:agora(), apagadoPor:_demAutor(), apagadoTs:Date.now(), apagadoMotivo:motivo||''});
+  await deleteDoc(doc(db,'ajustesAbertos',firestoreId)); }
+let _laRec={de:'', ate:''};
+function laRecAbrir(){ _laRec={de:_laReal.de||'', ate:_laReal.ate||''}; document.getElementById('la-rec')?.remove();
+  const ov=document.createElement('div'); ov.id='la-rec'; ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3200;display:flex;align-items:center;justify-content:center;padding:14px;'; ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  document.body.appendChild(ov); _laRecPintar(); }
+function laRecSet(c, v){ if(c==='limpar') _laRec={de:'', ate:''}; else _laRec[c]=/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:''; _laRecPintar(); }
+const _laRecDia=t=>{ const m=String(t||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?(m[3]+'-'+m[2]+'-'+m[1]):''; };
+const _laRecNoPer=k=>!!k && (!_laRec.de || k>=_laRec.de) && (!_laRec.ate || k<=_laRec.ate);
+/* solicitações aprovadas cuja liberação não existe mais em lugar nenhum (nem aberta, nem fechada, nem guardada) */
+function _laRecPerdidas(){ const tem=new Set(); (laAjustes||[]).forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); }); laApagados.forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); });
+  return (laSolicitacoes||[]).filter(x=>x.status==='aprovada' && (parseInt(x.qtdLiberada)||0)>0 && !tem.has(x.firestoreId))
+    .map(x=>({id:x.firestoreId, dia:_laRecDia(x.decididoEm)||(x.timestamp?laDataKey(fmtData(new Date(Number(x.timestamp)))):''), quando:x.decididoEm||'', cod:String(x.cod||''), produto:x.produto||'', qtd:parseInt(x.qtdLiberada)||0, pediu:x.autor||x.solicitante||'', aprovou:x.decididoPor||''}))
+    .filter(x=>!(_laRec.de||_laRec.ate) || _laRecNoPer(x.dia)).sort((a,b)=>String(a.dia).localeCompare(String(b.dia)) || a.produto.localeCompare(b.produto,'pt-BR')); }
+const _laRecGuardados=()=>laApagados.filter(a=>!(_laRec.de||_laRec.ate) || _laRecNoPer(laDataKey(_laCfDiaDe(a))));
+function _laRecPintar(){
+  const ov=document.getElementById('la-rec'); if(!ov) return; const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const P=_laRecPerdidas(), G=_laRecGuardados(), adm=!!(window.adminMode||window.setorAtual==='admin');
+  const cp='padding:9px 8px;border:1px solid var(--border-md,#d1d5db);border-radius:9px;font:inherit;font-size:14px;min-height:42px;box-sizing:border-box;', th='text-align:left;padding:7px 8px;font-size:11px;font-weight:800;color:var(--text-secondary);white-space:nowrap;', td='padding:7px 8px;border-top:1px solid #f1f5f9;font-size:12.5px;vertical-align:top;';
+  const tit=(t,sub)=>'<div style="font-size:14px;font-weight:800;margin:16px 0 3px;">'+t+'</div><div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px;">'+sub+'</div>';
+  let h='<div style="background:#fff;border-radius:16px;max-width:780px;width:100%;max-height:94vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:16px 18px 12px;border-bottom:1px solid var(--border);"><div style="display:flex;align-items:center;gap:10px;"><b style="flex:1;font-size:17px;">🗂 Apagados e recuperação</b><button onclick="document.getElementById(\'la-rec\').remove()" style="border:0;background:none;font-size:22px;cursor:pointer;color:var(--text-secondary);" aria-label="Fechar">✕</button></div>'+
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;"><b style="font-size:12.5px;">📅 Realizados</b><label style="font-size:12px;color:var(--text-secondary);">de <input type="date" value="'+_laRec.de+'" onchange="laRecSet(\'de\',this.value)" aria-label="Recuperar a partir de" style="'+cp+'"></label><label style="font-size:12px;color:var(--text-secondary);">até <input type="date" value="'+_laRec.ate+'" onchange="laRecSet(\'ate\',this.value)" aria-label="Recuperar até" style="'+cp+'"></label>'+
+        ((_laRec.de||_laRec.ate)?'<button onclick="laRecSet(\'limpar\')" style="border:1px solid var(--border);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">✕ todas as datas</button>':'')+'</div></div>'+
+    '<div style="flex:1;overflow-y:auto;padding:0 18px 16px;">';
+  // A) reconstruído pelas solicitações
+  h+=tit('🛟 Liberações aprovadas que não têm mais ajuste ('+P.length+')','São liberações feitas pela tela <b>Decidir</b> cujo ajuste foi apagado. A solicitação ficou guardada, então dá para saber <b>o que, quanto e quando</b>. Não aparece aqui o que foi liberado pela <b>análise do dia</b>, lançado à mão ou trazido do refazimento: disso só sobrou o lançamento no ELIGO.');
+  if(P.length){ const tot=P.reduce((t,x)=>t+x.qtd,0);
+    h+='<div style="border:1px solid var(--border);border-radius:10px;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:560px;"><thead><tr style="background:#f1f5f9;"><th style="'+th+'">Aprovado em</th><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+'text-align:right;">Liberado</th><th style="'+th+'">Pediu · aprovou</th></tr></thead><tbody>'+
+      P.map(x=>'<tr><td style="'+td+'white-space:nowrap;">'+esc(x.quando||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(x.cod||'—')+'</td><td style="'+td+'">'+esc(x.produto)+'</td><td style="'+td+'text-align:right;font-weight:800;color:#d97706;">'+x.qtd+'</td><td style="'+td+'color:var(--text-secondary);font-size:11.5px;">'+esc(x.pediu||'—')+' · '+esc(x.aprovou||'—')+'</td></tr>').join('')+
+      '<tr style="background:#fffbeb;"><td style="'+td+'font-weight:800;" colspan="3">Total · '+P.length+' liberação(ões)</td><td style="'+td+'text-align:right;font-weight:900;color:#d97706;">'+tot+'</td><td style="'+td+'"></td></tr></tbody></table></div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-secondary" style="flex:1;min-width:200px;margin:0;" onclick="laRecCopiar()">📋 Copiar código e quantidade (somado por produto)</button>'+
+      (adm?'<button class="btn btn-primary" style="flex:1;min-width:200px;margin:0;" onclick="laRecRecriar()">↩ Recriar como ajustes em aberto</button>':'')+'</div>';
+  } else h+='<div style="font-size:13px;color:var(--text-secondary);background:var(--bg-page);border-radius:10px;padding:12px;">Nenhuma liberação aprovada sem ajuste'+((_laRec.de||_laRec.ate)?' nesse período':'')+'.</div>';
+  // B) guardados pelo app (a partir desta versão)
+  h+=tit('🗄 Ajustes apagados que o app guardou ('+G.length+')','A partir desta versão, tudo o que for tirado pelo “Limpar” fica guardado aqui, completo, e pode ser restaurado.');
+  if(G.length){ h+=G.map(a=>'<div style="display:flex;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin-bottom:6px;"><div style="flex:1;min-width:0;"><b style="font-size:13.5px;">'+esc(a.produto||'')+'</b> <span style="font-size:11px;color:var(--text-muted);">#'+esc(a.cod||'')+'</span>'+
+        '<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">realizado em '+esc(_laCfDiaDe(a)||'—')+' · produção de '+esc(a.data||'sem dia')+(a.eligoEntradaId?(' · ELIGO nº '+esc(a.eligoEntradaId)):'')+'</div>'+
+        '<div style="font-size:11px;color:var(--text-muted);margin-top:1px;">apagado em '+esc(a.apagadoEm||'')+' por '+esc(a.apagadoPor||'')+(a.apagadoMotivo?(' · '+esc(a.apagadoMotivo)):'')+'</div></div>'+
+      '<b style="font-size:17px;color:#d97706;white-space:nowrap;">'+(parseInt(a.qtd)||0)+' <span style="font-size:10px;font-weight:500;color:var(--text-muted);">pct</span></b>'+
+      (adm?'<button onclick="laRecRestaurar(\''+a.arqId+'\')" style="border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:9px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">↩ Restaurar</button>':'')+'</div>').join('')+
+      (adm&&G.length>1?'<button class="btn btn-secondary" style="width:100%;margin:4px 0 0;" onclick="laRecRestaurar(\'*\')">↩ Restaurar os '+G.length+' da lista</button>':''); }
+  else h+='<div style="font-size:13px;color:var(--text-secondary);background:var(--bg-page);border-radius:10px;padding:12px;">Nada guardado'+((_laRec.de||_laRec.ate)?' nesse período':' ainda')+'.</div>';
+  ov.innerHTML=h+'</div></div>';
+}
+function laRecCopiar(){ const m={}; _laRecPerdidas().forEach(x=>{ if(x.cod) m[x.cod]=(m[x.cod]||0)+x.qtd; }); const txt=Object.keys(m).map(c=>c+' '+m[c]).join('\n'); if(!txt){ alert('Nada com código para copiar.'); return; } _copiarTexto(txt, Object.keys(m).length+' produto(s) copiado(s)'); }
+/* recria os ajustes perdidos a partir das solicitações. A entrada JÁ existe no ELIGO (foi lançada na aprovação),
+   então nada é enviado agora: o app só volta a controlar a saída. */
+async function laRecRecriar(){
+  if(!(window.adminMode||window.setorAtual==='admin')){ alert('Só o admin.'); return; } const P=_laRecPerdidas(); if(!P.length) return;
+  if(!confirm('Recriar '+P.length+' ajuste(s) em aberto · '+P.reduce((t,x)=>t+x.qtd,0)+' pacotes?\n\nNada é enviado ao ELIGO agora: a entrada de cada um já foi lançada quando você aprovou. O app só volta a cobrar a SAÍDA.\n\nO dia de produção é escolhido de novo pelo app (o mais antigo com saldo), e pode não ser exatamente o mesmo de antes.')) return;
+  let ok=0; const erros=[];
+  for(const x of P){ try{ const div=laDividirPorDia(x.cod, x.produto, x.qtd), tipoP=(typeof _ajRefTipoProduto==='function' && _ajRefTipoProduto(x.cod)==='pao')?'pao':'salgado', partes=(div&&div.partes&&div.partes.length)?div.partes:[{qtd:x.qtd, data:'', tipo:tipoP}];
+      for(const parte of partes){ await addDoc(collection(db,'ajustesAbertos'),{cod:x.cod, produto:x.produto, qtd:parte.qtd, qtdSolicitada:x.qtd, acimaEmbalado:false, data:parte.data||'', tipo:parte.tipo||tipoP,
+        solicitacaoId:x.id, solicitante:x.pediu||'', status:'aberto', criadoEm:x.quando||agora(), criadoPor:x.aprovou||_demAutor(), timestamp:Date.now(),
+        entradaManual:true, eligoEntradaId:'', eligoEntradaErro:'', obsManual:'recriado pela solicitação em '+agora(), recriadoEm:agora(), recriadoPor:_demAutor()}); }
+      ok++; }catch(e){ erros.push(x.produto+': '+((e&&e.message)||e)); } }
+  alert('✓ '+ok+' liberação(ões) recriada(s) em “Ajustes em aberto”.'+(erros.length?('\n\n⚠️ '+erros.length+' falharam:\n'+erros.slice(0,5).join('\n')):'')); _laRecPintar();
+}
+async function laRecRestaurar(arqId){
+  if(!(window.adminMode||window.setorAtual==='admin')){ alert('Só o admin.'); return; } const L=arqId==='*'?_laRecGuardados():laApagados.filter(a=>a.arqId===arqId); if(!L.length) return;
+  if(!confirm('Restaurar '+L.length+' ajuste(s) para “Ajustes em aberto”?\n\nNada é enviado ao ELIGO.')) return;
+  for(const a of L){ try{ const {arqId:id, idOriginal, apagadoEm, apagadoPor, apagadoTs, apagadoMotivo, ...dados}=a; await addDoc(collection(db,'ajustesAbertos'), {...dados, status:'aberto', restauradoEm:agora(), restauradoPor:_demAutor()}); await deleteDoc(doc(db,'ajustesApagados',id)); }
+    catch(e){ alert('Não consegui restaurar '+(a.produto||'')+': '+((e&&e.message)||e)); return; } }
+}
+Object.assign(window,{laRecAbrir, laRecSet, laRecCopiar, laRecRecriar, laRecRestaurar});
+
 async function laLimparTudo(){
   if(!(window.adminMode||window.setorAtual==='admin')){ alert('Só o admin pode limpar.'); return; }
   const abertos=(laAjustes||[]).filter(a=>(a.status||'aberto')==='aberto');
@@ -28300,15 +28377,15 @@ async function laLimparTudo(){
     '· '+total+' pacotes no total\n\n'+
     (fechados?('Os '+fechados+' já estornados NÃO serão apagados.\n\n'):'')+
     '⚠️ ATENÇÃO: os lançados pelo app JÁ ENTRARAM no ELIGO. Apagando aqui, o app perde o controle deles e a SAÍDA terá de ser feita à mão no ERP.\n\n'+
-    'Nada é desfeito no ELIGO — isso é só aqui.')) return;
+    'Nada é desfeito no ELIGO — isso é só aqui.\n\nOs ajustes ficam guardados em “Apagados e recuperação”.')) return;
   if(!laPedirSenhaAdmin('APAGAR TUDO')) return;
 
   let ok=0, erros=[];
   for(const a of abertos){
-    try{ await deleteDoc(doc(db,'ajustesAbertos',a.firestoreId)); ok++; }
+    try{ await _laArquivar(a, 'Limpar TUDO'); ok++; }
     catch(e){ erros.push((a.produto||a.cod)+': '+e.message); }
   }
-  alert('✓ '+ok+' ajuste(s) apagado(s).'+(erros.length?('\n\n⚠️ '+erros.length+' falharam.'):'')+
+  alert('✓ '+ok+' ajuste(s) tirado(s) da lista.\n\nEles ficam guardados em “🗂 Apagados e recuperação”, de onde dá para consultar e restaurar.'+(erros.length?('\n\n⚠️ '+erros.length+' falharam.'):'')+
     (doApp?('\n\n⚠️ Lembre-se: '+doApp+' já tinham entrada no ELIGO. Confira o ERP.'):''));
 }
 window.laLimparTudo=laLimparTudo;
@@ -28558,10 +28635,10 @@ async function laLimparImportados(){
 
   let ok=0, erros=[];
   for(const a of alvos){
-    try{ await deleteDoc(doc(db,'ajustesAbertos',a.firestoreId)); ok++; }
+    try{ await _laArquivar(a, 'Limpar importados'); ok++; }
     catch(e){ erros.push((a.produto||a.cod)+': '+e.message); }
   }
-  alert('✓ '+ok+' ajuste(s) apagado(s).'+(erros.length?('\n\n⚠️ '+erros.length+' falharam:\n'+erros.join('\n')):'')+
+  alert('✓ '+ok+' ajuste(s) tirado(s) da lista (ficam guardados em “🗂 Apagados e recuperação”).'+(erros.length?('\n\n⚠️ '+erros.length+' falharam:\n'+erros.join('\n')):'')+
     '\n\nAgora é só usar "📋 Trazer do refazimento" com a relação atualizada.');
 }
 window.laLimparImportados=laLimparImportados;
@@ -28931,6 +29008,7 @@ function renderLaAjustes(){
   '<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">'+
     '<button onclick="laAbrirImportRefaz()" class="btn btn-secondary" style="flex:1;min-width:190px;">📋 Trazer do refazimento'+(laPendentesDoRefaz().length?(' ('+laPendentesDoRefaz().length+')'):'')+'</button>'+
     '<button onclick="laAbrirManual()" class="btn btn-secondary" style="flex:1;min-width:190px;">📥 Lançar um à mão</button>'+
+    '<button onclick="laRecAbrir()" class="btn btn-secondary" style="flex:1;min-width:190px;">🗂 Apagados e recuperação'+(laApagados.length?(' ('+laApagados.length+')'):'')+'</button>'+
     ((window.adminMode||window.setorAtual==='admin') && laManuaisAbertos().length
       ? '<button onclick="laLimparImportados()" style="flex:0 0 auto;background:#fff;border:1px solid #fecaca;color:#b91c1c;border-radius:9px;padding:11px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;" title="Apagar os importados em aberto">🗑 Limpar importados ('+laManuaisAbertos().length+')</button>'
       : '')+
