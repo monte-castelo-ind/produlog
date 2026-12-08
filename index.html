@@ -5851,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='07/12/2026 · 65';
+  var VERSAO='08/12/2026 · 66';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -12224,60 +12224,87 @@ function _eoAviso(html, ms){
   el.innerHTML=html; document.body.appendChild(el);
   setTimeout(()=>{ if(el.isConnected) el.remove(); }, ms||6000);
 }
+/* Lançar: o número some do campo e já entra na conta NA HORA, antes de esperar o servidor.
+   Antes, o campo só era limpo depois da resposta do servidor — e, como a tela se redesenha
+   nesse meio-tempo, o número continuava lá. Aí o "Finalizar" (ou um segundo toque) lançava
+   a mesma quantidade de novo, e o lote ficava com o dobro. */
+let _eoTrava={}, _eoUltLanc={};
 async function eoLancar(fid, semPerguntar){
+  if(_eoTrava[fid]) return false;                                    // já tem um lançamento deste lote em andamento
   const inp=document.getElementById('eo-q-'+fid);
   const val=parseInt((inp||{}).value)||0;
-  if(val<=0){ alert('Digite quantos pacotes foram embalados.'); if(inp) inp.focus(); return false; }
-  const reg=(registros||[]).find(r=>r.firestoreId===fid); if(!reg) return;
+  if(val<=0){ if(Date.now()-(_eoUltLanc[fid]||0)<2000) return false;  // segundo toque (ou Enter repetido) do lançamento que acabou de entrar
+    alert('Digite quantos pacotes foram embalados.'); if(inp) inp.focus(); return false; }
+  const reg=(registros||[]).find(r=>r.firestoreId===fid); if(!reg) return false;
   if(reg.embalagem && reg.embalagem.feito){ alert('Este lote já foi finalizado. Para corrigir a quantidade, use “Corrigir quantidade” no lote.'); renderEmbop(); return false; }
-  const total=(Number(reg.qtd)||0), feito=((reg.embalagem||{}).parciais||[]).reduce((t,p)=>t+(Number(p.qtd)||0),0);
-  if(feito+val>total && !confirm('Com esses '+val+', o lote passa do que foi produzido ('+(feito+val)+' de '+total+' pacotes).\n\nLançar assim mesmo?')) return false;
-  const lanc={id:_eoId(), qtd:val, hora:agora(), setor:'embop', por:_demAutor()};
+  _eoTrava[fid]=true;
+  let lanc, total, feito;
   try{
-    await updateDoc(doc(db,'registros',fid),{'embalagem.parciais':arrayUnion(lanc)});
-  }catch(e){ alert('Não consegui lançar: '+((e&&e.message)||e)); return false; }
-  // já mostra, sem esperar a volta do servidor
-  if(!reg.embalagem) reg.embalagem={feito:false, parciais:[]};
-  if(!Array.isArray(reg.embalagem.parciais)) reg.embalagem.parciais=[];
-  if(!reg.embalagem.parciais.some(p=>p.id===lanc.id)) reg.embalagem.parciais.push(lanc);
-  _eoUlt={fid, id:lanc.id, qtd:val, produto:reg.produto, data:reg.data};
-  if(inp) inp.value='';
-  renderEmbop();
+    total=(Number(reg.qtd)||0); feito=((reg.embalagem||{}).parciais||[]).reduce((t,p)=>t+(Number(p.qtd)||0),0);
+    if(feito+val>total && !confirm('Com esses '+val+', o lote passa do que foi produzido ('+(feito+val)+' de '+total+' pacotes).\n\nLançar assim mesmo?')) return false;
+    lanc={id:_eoId(), qtd:val, hora:agora(), setor:'embop', por:_demAutor()};
+    // 1) o número sai do campo (o campo que está na tela AGORA, não o de antes de um redesenho)
+    const campo=document.getElementById('eo-q-'+fid); if(campo) campo.value=''; if(inp) inp.value='';
+    // 2) já conta na tela
+    if(!reg.embalagem) reg.embalagem={feito:false, parciais:[]};
+    if(!Array.isArray(reg.embalagem.parciais)) reg.embalagem.parciais=[];
+    reg.embalagem.parciais.push(lanc);
+    _eoUlt={fid, id:lanc.id, qtd:val, produto:reg.produto, data:reg.data}; _eoUltLanc[fid]=Date.now();
+    renderEmbop();
+  } finally { _eoTrava[fid]=false; }
+  // 3) grava. Se não gravar, o lançamento sai da tela e a pessoa é avisada.
+  updateDoc(doc(db,'registros',fid),{'embalagem.parciais':arrayUnion(lanc)}).catch(e=>{
+    const r2=(registros||[]).find(r=>r.firestoreId===fid); if(r2 && r2.embalagem && Array.isArray(r2.embalagem.parciais)) r2.embalagem.parciais=r2.embalagem.parciais.filter(p=>p.id!==lanc.id);
+    if(_eoUlt && _eoUlt.id===lanc.id) _eoUlt=null; document.getElementById('eo-aviso')?.remove(); renderEmbop();
+    alert('⚠ O lançamento de '+val+' pacote(s) de '+(reg.produto||'')+' NÃO foi gravado.\n\n'+((e&&e.message)||e)+'\n\nLance de novo.'); });
   _eoAviso('<span>✓ '+val+' pacote(s) lançado(s) · '+(reg.produto||'')+' ('+String(reg.data||'').slice(0,5)+')</span><button onclick="eoDesfazer()" style="border:1px solid rgba(255,255,255,.5);background:none;color:#fff;border-radius:9px;padding:6px 12px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;">Desfazer</button>', 9000);
   // completou o lote: oferece finalizar (igual ao "Confirmar" da Embalagem)
   const novo=feito+val;
   if(semPerguntar) return true;
   if(novo>=total && total>0){
-    setTimeout(async ()=>{
-      if(!confirm('Esse lote completou: '+novo+' de '+total+' pacotes.\n\nFinalizar o produto? Ele fica disponível para a Expedição.')) return;
-      try{ await updateDoc(doc(db,'registros',fid),{'embalagem.feito':true,'embalagem.qtdEmbalada':novo,'embalagem.qtdProduzida':total,'embalagem.horaFeito':agora()});
-        reg.embalagem.feito=true; reg.embalagem.qtdEmbalada=novo; _eoUlt=null; renderEmbop(); }
-      catch(e){ alert('Não consegui finalizar: '+((e&&e.message)||e)); }
+    setTimeout(()=>{
+      const r3=(registros||[]).find(r=>r.firestoreId===fid); if(!r3 || (r3.embalagem&&r3.embalagem.feito)) return;
+      const agoraTem=((r3.embalagem||{}).parciais||[]).reduce((t,p)=>t+(Number(p.qtd)||0),0);
+      if(agoraTem<total) return;                                     // já desfizeram nesse meio-tempo
+      if(!confirm('Esse lote completou: '+agoraTem+' de '+total+' pacotes.\n\nFinalizar o produto? Ele fica disponível para a Expedição.')) return;
+      _eoFechar(fid, agoraTem, total);
     }, 250);
   }
   return true;
+}
+/* fecha o lote com a quantidade embalada: na tela na hora, e grava */
+function _eoFechar(fid, emb, total){
+  const reg=(registros||[]).find(r=>r.firestoreId===fid); if(!reg) return;
+  if(!reg.embalagem) reg.embalagem={parciais:[]};
+  const antes={feito:reg.embalagem.feito, qtdEmbalada:reg.embalagem.qtdEmbalada, qtdProduzida:reg.embalagem.qtdProduzida, horaFeito:reg.embalagem.horaFeito};
+  const h=agora(); Object.assign(reg.embalagem,{feito:true, qtdEmbalada:emb, qtdProduzida:total, horaFeito:h});
+  _eoUlt=null; document.getElementById('eo-aviso')?.remove(); renderEmbop();
+  _eoAviso('<span>✓ Lote finalizado com '+emb+' pacote(s) · '+(reg.produto||'')+'</span>', 4500);
+  updateDoc(doc(db,'registros',fid),{'embalagem.feito':true,'embalagem.qtdEmbalada':emb,'embalagem.qtdProduzida':total,'embalagem.horaFeito':h,'embalagem.finalizadoPor':_demAutor(),'embalagem.finalizadoSetor':'embop'}).catch(e=>{
+    const r2=(registros||[]).find(r=>r.firestoreId===fid); if(r2 && r2.embalagem) Object.assign(r2.embalagem, antes, {feito:!!antes.feito});
+    document.getElementById('eo-aviso')?.remove(); renderEmbop(); alert('⚠ Não consegui finalizar o lote: '+((e&&e.message)||e)+'\n\nEle voltou para a lista. Tente de novo.'); });
 }
 window.eoLancar=eoLancar;
 /* Finalizar o lote com o que foi embalado, mesmo que seja menos do que o
    produzido (produziu 100, embalou 98). Se houver número digitado no
    campo, ele é lançado antes. É o mesmo "Confirmar" da Embalagem. */
 async function eoFinalizar(fid){
+  if(_eoTrava['f'+fid]) return;                                      // toque duplo no Finalizar
   const reg=(registros||[]).find(r=>r.firestoreId===fid); if(!reg) return;
   if(reg.embalagem && reg.embalagem.feito){ renderEmbop(); return; }
-  const inp=document.getElementById('eo-q-'+fid);
-  if(inp && (parseInt(inp.value)||0)>0){ const ok=await eoLancar(fid, true); if(!ok) return; }
-  const total=Number(reg.qtd)||0, emb=((reg.embalagem||{}).parciais||[]).reduce((t,p)=>t+(Number(p.qtd)||0),0);
-  if(emb<=0){ alert('Lance primeiro quantos pacotes foram embalados neste lote.'); if(inp) inp.focus(); return; }
-  const dif=total-emb;
-  if(!confirm('Finalizar o lote de '+String(reg.data||'').slice(0,5)+'?\n\n'+(reg.produto||'')+'\nProduzido: '+total+' pacotes\nEmbalado: '+emb+' pacotes'+
-    (dif>0?('\n\nFicam '+dif+' pacote(s) a menos do que foi produzido. Eles deixam de aparecer como pendentes.'):(dif<0?('\n\nSão '+(-dif)+' pacote(s) a mais do que foi produzido.'):''))+
-    '\n\nO produto fica disponível para a Expedição.')) return;
+  _eoTrava['f'+fid]=true;
   try{
-    await updateDoc(doc(db,'registros',fid),{'embalagem.feito':true,'embalagem.qtdEmbalada':emb,'embalagem.qtdProduzida':total,'embalagem.horaFeito':agora(),'embalagem.finalizadoPor':_demAutor(),'embalagem.finalizadoSetor':'embop'});
-    Object.assign(reg.embalagem,{feito:true, qtdEmbalada:emb, qtdProduzida:total, horaFeito:agora()});
-  }catch(e){ alert('Não consegui finalizar: '+((e&&e.message)||e)); return; }
-  _eoUlt=null; document.getElementById('eo-aviso')?.remove(); renderEmbop();
-  _eoAviso('<span>✓ Lote finalizado com '+emb+' pacote(s) · '+(reg.produto||'')+'</span>', 4500);
+    const inp=document.getElementById('eo-q-'+fid);
+    if(inp && (parseInt(inp.value)||0)>0){ const ok=await eoLancar(fid, true); if(!ok) return; }
+    const r2=(registros||[]).find(r=>r.firestoreId===fid)||reg;
+    const total=Number(r2.qtd)||0, emb=((r2.embalagem||{}).parciais||[]).reduce((t,p)=>t+(Number(p.qtd)||0),0);
+    if(emb<=0){ alert('Lance primeiro quantos pacotes foram embalados neste lote.'); const i2=document.getElementById('eo-q-'+fid); if(i2) i2.focus(); return; }
+    const dif=total-emb;
+    if(!confirm('Finalizar o lote de '+String(r2.data||'').slice(0,5)+'?\n\n'+(r2.produto||'')+'\nProduzido: '+total+' pacotes\nEmbalado: '+emb+' pacotes'+
+      (dif>0?('\n\nFicam '+dif+' pacote(s) a menos do que foi produzido. Eles deixam de aparecer como pendentes.'):(dif<0?('\n\nSão '+(-dif)+' pacote(s) a mais do que foi produzido.'):''))+
+      '\n\nO produto fica disponível para a Expedição.')) return;
+    _eoFechar(fid, emb, total);
+  } finally { _eoTrava['f'+fid]=false; }
 }
 window.eoFinalizar=eoFinalizar;
 /* Corrigir a quantidade de um lote já finalizado. A mudança fica
@@ -12311,10 +12338,12 @@ async function eoDesfazer(){
   const reg=(registros||[]).find(r=>r.firestoreId===u.fid); if(!reg) return;
   if(reg.embalagem && reg.embalagem.feito){ alert('O lote já foi finalizado; peça à Embalagem para ajustar.'); return; }
   const lanc={id:_eoId(), qtd:-u.qtd, hora:agora(), setor:'embop', por:_demAutor(), desfaz:u.id};
-  try{ await updateDoc(doc(db,'registros',u.fid),{'embalagem.parciais':arrayUnion(lanc)}); }
-  catch(e){ alert('Não consegui desfazer: '+((e&&e.message)||e)); return; }
-  if(reg.embalagem && Array.isArray(reg.embalagem.parciais) && !reg.embalagem.parciais.some(p=>p.id===lanc.id)) reg.embalagem.parciais.push(lanc);
-  _eoUlt=null; document.getElementById('eo-aviso')?.remove(); renderEmbop();
+  _eoUlt=null;                                                       // um toque só: o segundo não desfaz de novo
+  if(reg.embalagem && Array.isArray(reg.embalagem.parciais)) reg.embalagem.parciais.push(lanc);
+  document.getElementById('eo-aviso')?.remove(); renderEmbop();
+  updateDoc(doc(db,'registros',u.fid),{'embalagem.parciais':arrayUnion(lanc)}).catch(e=>{
+    const r2=(registros||[]).find(r=>r.firestoreId===u.fid); if(r2 && r2.embalagem && Array.isArray(r2.embalagem.parciais)) r2.embalagem.parciais=r2.embalagem.parciais.filter(p=>p.id!==lanc.id);
+    renderEmbop(); alert('⚠ Não consegui desfazer: '+((e&&e.message)||e)); });
   _eoAviso('<span>↩ Lançamento de '+u.qtd+' pacote(s) desfeito</span>', 3500);
 }
 window.eoDesfazer=eoDesfazer;
@@ -12342,7 +12371,7 @@ function renderEmbop(){
         '<div style="font-size:13px;color:var(--text-secondary);margin-top:6px;">'+(p.falta>0.001?('Faltam <b style="color:var(--text-primary);font-size:16px;">'+fmt(p.falta)+'</b> de '+fmt(total)+' pacotes'):('<b style="color:#15803d;font-size:15px;">Tudo lançado</b> · '+fmt(total)+' pacotes produzidos'))+(feito>0.5?(' · '+fmt(feito)+' já embalados'):'')+'</div>'+
         '<div style="height:7px;border-radius:99px;background:#e5e7eb;overflow:hidden;margin-top:8px;"><div style="height:100%;width:'+(total?Math.min(100,feito/total*100):0)+'%;background:#16a34a;border-radius:99px;"></div></div>'+
         '<div style="display:flex;gap:8px;margin-top:12px;">'+
-          '<input type="number" id="eo-q-'+r.firestoreId+'" inputmode="numeric" min="1" placeholder="Quantos pacotes?" onkeydown="if(event.key===\'Enter\')eoLancar(\''+r.firestoreId+'\')" style="flex:1;min-width:0;font-size:18px;padding:12px;border-radius:10px;border:1.5px solid var(--mc-azul);">'+
+          '<input type="number" id="eo-q-'+r.firestoreId+'" inputmode="numeric" min="1" placeholder="Quantos pacotes?" onkeydown="if(event.key===\'Enter\'&&!event.repeat){event.preventDefault();eoLancar(\''+r.firestoreId+'\');}" style="flex:1;min-width:0;font-size:18px;padding:12px;border-radius:10px;border:1.5px solid var(--mc-azul);">'+
           '<button onclick="eoLancar(\''+r.firestoreId+'\')" style="flex:0 0 auto;background:var(--mc-azul);color:#fff;border:none;border-radius:10px;padding:0 22px;font-size:16px;font-weight:800;cursor:pointer;font-family:inherit;">Lançar</button></div>'+
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">'+
           (p.falta>0.001?'<button onclick="eoTudo(\''+r.firestoreId+'\','+Math.round(p.falta)+')" style="flex:1 1 180px;border:1px solid var(--border);background:#fff;border-radius:9px;padding:9px 12px;font-size:12.5px;font-weight:600;color:var(--text-secondary);cursor:pointer;font-family:inherit;">Preencher com o que falta ('+fmt(p.falta)+')</button>':'')+
@@ -12364,7 +12393,7 @@ function renderEmbop(){
             (ed?'':'<button onclick="eoEditar(\''+r.firestoreId+'\')" style="flex:0 0 auto;border:1px solid #16a34a;background:#fff;border-radius:9px;padding:9px 14px;font-size:13px;font-weight:700;color:#15803d;cursor:pointer;font-family:inherit;">Corrigir quantidade</button>')+
           '</div>'+
           (ed?'<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">'+
-              '<input type="number" id="eo-c-'+r.firestoreId+'" inputmode="numeric" min="1" value="'+Math.round(p.emb)+'" onkeydown="if(event.key===\'Enter\')eoCorrigir(\''+r.firestoreId+'\')" aria-label="Quantidade embalada" style="flex:1 1 140px;min-width:0;font-size:18px;padding:12px;border-radius:10px;border:1.5px solid #16a34a;">'+
+              '<input type="number" id="eo-c-'+r.firestoreId+'" inputmode="numeric" min="1" value="'+Math.round(p.emb)+'" onkeydown="if(event.key===\'Enter\'&&!event.repeat){event.preventDefault();eoCorrigir(\''+r.firestoreId+'\');}" aria-label="Quantidade embalada" style="flex:1 1 140px;min-width:0;font-size:18px;padding:12px;border-radius:10px;border:1.5px solid #16a34a;">'+
               '<button onclick="eoCorrigir(\''+r.firestoreId+'\')" style="flex:0 0 auto;background:#16a34a;color:#fff;border:none;border-radius:10px;padding:0 20px;min-height:48px;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit;">Confirmar</button>'+
               '<button onclick="eoEditar(\''+r.firestoreId+'\')" style="flex:0 0 auto;border:1px solid var(--border);background:#fff;border-radius:10px;padding:0 16px;min-height:48px;font-size:14px;font-weight:600;color:var(--text-secondary);cursor:pointer;font-family:inherit;">Cancelar</button></div>':'')+
         '</div>'; });
@@ -13513,10 +13542,15 @@ async function adicionarParcialEmb(fid, qtdTotal){
      ficam. O id evita que dois lançamentos iguais no mesmo minuto
      sejam tratados como um só. */
   const lanc={id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), qtd:val, hora:agora()};
+  /* O campo é limpo ANTES de esperar o servidor, e o lote fica travado enquanto grava:
+     assim um segundo toque no botão não lança a mesma quantidade outra vez. */
+  if(window._embParcTrava && window._embParcTrava[fid]) return;
+  (window._embParcTrava=window._embParcTrava||{})[fid]=true;
+  inp.value=''; { const i2=document.getElementById('emb-parc-inp-'+fid); if(i2) i2.value=''; }
   try{
     await updateDoc(doc(db,'registros',fid),{'embalagem.parciais':arrayUnion(lanc)});
-    inp.value='';
-  }catch(e){alert('Erro: '+e.message);}
+  }catch(e){ const i3=document.getElementById('emb-parc-inp-'+fid); if(i3 && !i3.value) i3.value=val; alert('Erro: o lançamento de '+val+' NÃO foi gravado. '+e.message); }
+  finally{ window._embParcTrava[fid]=false; }
 }
 
 async function salvarObsEmb(fid, obs){
@@ -13717,10 +13751,13 @@ async function subtrairParcialEmb(fid){
   if(val>total){alert('Não é possível remover mais do que o total parcial ('+total+' pacotes).');return;}
   // lançamento negativo, acrescentado do mesmo jeito
   const lanc={id:'l'+Date.now().toString(36)+Math.random().toString(36).slice(2,7), qtd:-val, hora:agora()};
+  if(window._embParcTrava && window._embParcTrava[fid]) return;            // mesmo cuidado do lançamento: um toque, uma vez
+  (window._embParcTrava=window._embParcTrava||{})[fid]=true;
+  if(inp)inp.value=''; { const i2=document.getElementById('emb-parc-inp-'+fid); if(i2) i2.value=''; }
   try{
     await updateDoc(doc(db,'registros',fid),{'embalagem.parciais':arrayUnion(lanc)});
-    if(inp)inp.value='';
-  }catch(e){alert('Erro: '+e.message);}
+  }catch(e){ const i3=document.getElementById('emb-parc-inp-'+fid); if(i3 && !i3.value) i3.value=val; alert('Erro: a remoção de '+val+' NÃO foi gravada. '+e.message); }
+  finally{ window._embParcTrava[fid]=false; }
 }
 
 /* ── EMBALAR SEM CONTABILIZAR (admin) ────────────────────────────────
