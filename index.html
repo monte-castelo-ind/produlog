@@ -5851,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='08/12/2026 · 66';
+  var VERSAO='08/12/2026 · 67';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -20922,6 +20922,7 @@ function renderAdmProdConf(){
   // Campo de busca
   html+='<div class="card" style="padding:14px;margin-bottom:14px;">';
   html+='<input type="text" id="prod-conf-search" placeholder="🔍 Buscar produto..." value="'+_prodConfBuscaQuery.replace(/"/g,'&quot;')+'" oninput="atualizarBuscaProdConf(this.value)" style="font-size:15px;width:100%;" />';
+  html+='<button class="btn btn-secondary" style="width:100%;margin:10px 0 0;" onclick="prodConfImprimir()">🖨 Imprimir os produtos por classe (PDF)</button>';
   html+='</div>';
 
   html+='<div id="adm-prod-conf-list"></div>';
@@ -20929,6 +20930,53 @@ function renderAdmProdConf(){
   el.innerHTML=html;
   renderAdmProdConfList();
 }
+
+/* Relatório para imprimir / salvar em PDF: os produtos separados por classe de produção
+   (Mesa, Fritos, Usifood…), com a gramatura de massa e de recheio de cada um. */
+function prodConfImprimir(){
+  const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const base=(produtosConfFirebase.length?produtosConfFirebase:_PRODUTOS_ORIGINAIS).filter(p=>p && p.nome);
+  if(!base.length){ alert('Não há produtos cadastrados.'); return; }
+  const g=v=>{ const n=Number(v)||0; return n>0?(n.toLocaleString('pt-BR',{maximumFractionDigits:1})+' g'):''; };
+  const grupos={}; base.forEach(p=>{ const c=String(p.classe||'').trim()||'Sem classe'; (grupos[c]=grupos[c]||[]).push(p); });
+  const ordem=(classesProducao||[]).filter(c=>grupos[c]).concat(Object.keys(grupos).filter(c=>c!=='Sem classe' && !(classesProducao||[]).includes(c)).sort((a,b)=>a.localeCompare(b,'pt-BR'))).concat(grupos['Sem classe']?['Sem classe']:[]);
+  const CORES=['#1e3a8a','#b45309','#7c3aed','#0f766e','#be123c','#4d7c0f','#0369a1','#a21caf'];
+  const cor=c=>c==='Sem classe'?'#64748b':CORES[ordem.indexOf(c)%CORES.length];
+  let logo=''; try{ const lg=document.querySelector('.mc-brand-logo'); const bg=lg?getComputedStyle(lg).backgroundImage:''; if(bg && bg!=='none') logo=bg; }catch(e){}
+  const cel=(tipo,gr,semCoz)=>(Number(gr)>0||tipo)?('<b>'+esc(g(gr)||'—')+'</b>'+(tipo?('<span>'+esc(tipo)+(semCoz?' · não passa pela cozinha':'')+'</span>'):'')):'<i>—</i>';
+  const secoes=ordem.map(c=>{ const L=grupos[c].slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')), tem2=L.some(p=>Number(p.grRecheio2)>0);
+    return '<section><h2 style="background:'+cor(c)+';">'+esc(c)+'<span>'+L.length+' produto'+(L.length>1?'s':'')+'</span></h2>'+
+      '<table><thead><tr><th class="cd">Cód.</th><th class="nm">Produto</th><th>Massa <small>por unidade</small></th><th>Recheio <small>por unidade</small></th>'+(tem2?'<th>2º recheio <small>por unidade</small></th>':'')+'<th class="n">Un. por pacote</th><th class="n">Peso do pacote</th></tr></thead><tbody>'+
+      L.map(p=>'<tr><td class="cd">'+esc(p.cod||'—')+'</td><td class="nm">'+esc(p.nome)+'</td><td>'+cel(p.tipoMassa,p.grMassa)+'</td><td>'+cel(p.tipoRecheio,p.grRecheio,p.ocultarRecheioCoz)+'</td>'+(tem2?('<td>'+cel(p.tipoRecheio2,p.grRecheio2,p.ocultarRecheio2Coz)+'</td>'):'')+
+        '<td class="n">'+(Number(p.qtdPct)>0?esc(p.qtdPct):'—')+'</td><td class="n">'+(g(p.pesoPct)||'—')+'</td></tr>').join('')+'</tbody></table></section>'; }).join('');
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Produtos da confeitaria por classe</title><style>'+
+    '@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'+
+    'body{font-family:"Segoe UI",Inter,Roboto,Arial,sans-serif;color:#0f172a;margin:0;font-size:10.5px;background:#fff;}'+
+    '.cab{display:flex;align-items:stretch;border:1px solid #1e3a8a;border-radius:10px;overflow:hidden;margin-bottom:9px;}'+
+    '.cab .lg{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff;}.cab .lg i{display:block;width:74px;height:40px;background:center/contain no-repeat;}.cab .lg b{display:block;font-size:13px;color:#1e3a8a;}.cab .lg span{font-size:8.5px;color:#64748b;letter-spacing:.12em;text-transform:uppercase;}'+
+    '.cab .tt{flex:1;background:#1e3a8a;color:#fff;padding:9px 16px;display:flex;flex-direction:column;justify-content:center;}.tt small{font-size:8.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.8;}.tt b{font-size:17px;line-height:1.2;}.tt span{font-size:10px;opacity:.9;margin-top:1px;}'+
+    '.res{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}.res div{border:1px solid #e2e8f0;border-left:4px solid var(--c);border-radius:8px;padding:5px 12px 6px;min-width:96px;}.res b{display:block;font-size:16px;line-height:1.15;color:var(--c);}.res span{font-size:8.6px;color:#64748b;text-transform:uppercase;letter-spacing:.05em;font-weight:600;}'+
+    'section{margin-bottom:12px;}h2{margin:0;color:#fff;font-size:13px;letter-spacing:.03em;padding:6px 12px;border-radius:8px 8px 0 0;display:flex;align-items:baseline;gap:10px;break-after:avoid;page-break-after:avoid;}h2 span{font-size:9.5px;font-weight:500;opacity:.9;}'+
+    'table{border-collapse:collapse;width:100%;table-layout:fixed;border:1px solid #cbd5e1;border-top:0;}th.nm{width:34%;}thead{display:table-header-group;}tr{break-inside:avoid;page-break-inside:avoid;}'+
+    'th{background:#eef2f8;color:#334155;font-size:8.6px;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:5px 8px;border-bottom:1px solid #cbd5e1;}th small{display:block;font-weight:500;text-transform:none;letter-spacing:0;color:#64748b;font-size:8px;}'+
+    'td{padding:4.5px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top;}tbody tr:nth-child(even) td{background:#f8fafc;}tbody tr:last-child td{border-bottom:0;}'+
+    '.cd{width:46px;color:#64748b;white-space:nowrap;}td.nm{font-weight:700;font-size:11px;}.n{width:70px;text-align:right;white-space:nowrap;}th.n{text-align:right;}'+
+    'td b{font-size:11px;}td span{display:block;font-size:8.8px;color:#64748b;margin-top:1px;}td i{color:#cbd5e1;font-style:normal;}'+
+    '.pe{display:flex;justify-content:space-between;margin-top:6px;font-size:8px;color:#94a3b8;}'+
+    'body.sep section{break-before:page;page-break-before:always;}body.sep section:first-of-type{break-before:auto;page-break-before:auto;}'+
+    '.bar{position:fixed;top:0;left:0;right:0;background:#0f172a;color:#fff;padding:9px 16px;display:flex;align-items:center;gap:14px;font-size:13px;z-index:5;}.bar label{display:flex;align-items:center;gap:7px;cursor:pointer;}.bar input{width:18px;height:18px;}.bar button{margin-left:auto;padding:8px 18px;font-size:13px;font-weight:700;border-radius:8px;border:0;background:#f59e0b;color:#111;cursor:pointer;}'+
+    '@media screen{body{background:#e2e8f0;padding:62px 18px 24px;}.fl{background:#fff;max-width:860px;margin:0 auto;padding:22px;border-radius:6px;box-shadow:0 4px 22px rgba(15,23,42,.18);}}@media print{.bar{display:none;}}'+
+    '</style></head><body><div class="bar"><span>Na impressão, marque <b>Gráficos de plano de fundo</b> para sair colorido.</span><label><input type="checkbox" onchange="document.body.classList.toggle(\'sep\',this.checked)">Uma classe por página</label><button onclick="window.print()">🖨 Imprimir / salvar em PDF</button></div><div class="fl">'+
+    '<div class="cab"><div class="lg">'+(logo?'<i style="background-image:'+esc(logo).replace(/&quot;/g,"'")+';"></i>':'')+'<div><b>Monte Castelo</b><span>Panificadora</span></div></div>'+
+      '<div class="tt"><small>Cadastro da confeitaria</small><b>Produtos por classe de produção</b><span>'+base.length+' produtos · gramatura de massa e recheio por unidade · emitido em '+esc(agora())+'</span></div></div>'+
+    '<div class="res">'+ordem.map(c=>'<div style="--c:'+cor(c)+';"><b>'+grupos[c].length+'</b><span>'+esc(c)+'</span></div>').join('')+'</div>'+
+    secoes+
+    '<div class="pe"><span>Gerado pelo ProduLog em '+esc(agora())+' por '+esc(_demAutor())+'</span><span>Monte Castelo Panificadora · Cadastro de produtos da confeitaria</span></div></div></body></html>';
+  const w=window.open('', '_blank');
+  if(!w){ alert('O navegador bloqueou a janela do relatório. Permita pop-ups para este site e toque de novo.'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+window.prodConfImprimir=prodConfImprimir;
 
 function renderAdmProdConfList(){
   const el=document.getElementById('adm-prod-conf-list');
