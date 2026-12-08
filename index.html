@@ -5851,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='08/12/2026 · 67';
+  var VERSAO='08/12/2026 · 68';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -27489,10 +27489,40 @@ function laAnaliseProduto(cod, nome){
    Mesma leitura do resumo de refazimento, mas alimentado pelos ajustes
    que o próprio app lançou no ELIGO. Tudo que está em aberto (entrada
    feita, saída pendente) soma por produto. */
-function laResumoPorProduto(){
+/* ── FILTRO "REALIZADOS EM" ──────────────────────────────────────
+   Filtra os ajustes pela data em que foram FEITOS (liberados), e não pela data com que
+   entram no ELIGO (que é o dia da produção). Para o que veio do refazimento vale a data
+   do ajuste no ERP; para o que foi liberado pelo app, o dia em que foi criado — a mesma
+   regra do "Liberado no dia". Vale no Resumo dos ajustes e nos Ajustes em aberto. */
+let _laReal={de:'', ate:''};
+try{ const g=JSON.parse(localStorage.getItem('la_real')||'null'); if(g && typeof g==='object') _laReal={de:String(g.de||''), ate:String(g.ate||'')}; }catch(e){}
+const _laRealAtivo=()=>!!(_laReal.de||_laReal.ate);
+function _laRealPassa(a){ if(!_laRealAtivo()) return true; const d=_laCfDiaDe(a); if(!d) return false; const k=laDataKey(d); return (!_laReal.de || k>=_laReal.de) && (!_laReal.ate || k<=_laReal.ate); }
+function laRealSet(campo, v){ if(campo==='limpar') _laReal={de:'', ate:''}; else if(campo==='hoje'){ const h=laDataKey(laDataHoje()); _laReal={de:h, ate:h}; }
+  else if(campo==='7'){ const d=new Date(); d.setDate(d.getDate()-6); _laReal={de:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'), ate:''}; }
+  else _laReal={..._laReal, [campo]:/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:''};
+  try{ localStorage.setItem('la_real', JSON.stringify(_laReal)); }catch(e){}
+  const t=document.querySelector('.screen.active')?.id; if(t==='s-la-ajustes') renderLaAjustes(); else renderLaResumo(); }
+window.laRealSet=laRealSet;
+function _laRealBarra(){
+  const at=_laRealAtivo(), ab=(laAjustes||[]).filter(a=>(a.status||'aberto')==='aberto'), pas=ab.filter(_laRealPassa), br=k=>k?(k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4)):'';
+  const cp='padding:9px 8px;border:1px solid var(--border-md,#d1d5db);border-radius:9px;font:inherit;font-size:14px;min-height:42px;box-sizing:border-box;', ch='border:1px solid var(--border);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--text-secondary);';
+  return '<div class="card" style="margin-bottom:12px;padding:12px 14px;border-left:4px solid '+(at?'#2563eb':'var(--border)')+';background:'+(at?'#eff6ff':'var(--bg-primary)')+';">'+
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><b style="font-size:13px;">📅 Ajustes realizados</b>'+
+      '<label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;">de <input type="date" value="'+_laReal.de+'" onchange="laRealSet(\'de\',this.value)" aria-label="Realizados a partir de" style="'+cp+'"></label>'+
+      '<label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;">até <input type="date" value="'+_laReal.ate+'" onchange="laRealSet(\'ate\',this.value)" aria-label="Realizados até" style="'+cp+'"></label>'+
+      '<button onclick="laRealSet(\'hoje\')" style="'+ch+'">Hoje</button><button onclick="laRealSet(\'7\')" style="'+ch+'">7 dias</button>'+
+      (at?'<button onclick="laRealSet(\'limpar\')" style="'+ch+'color:#b91c1c;border-color:#fecaca;">✕ Limpar filtro</button>':'')+'</div>'+
+    '<div style="font-size:11.5px;margin-top:7px;line-height:1.5;color:'+(at?'#1e40af':'var(--text-muted)')+';">'+
+      (at?('<b>Mostrando '+pas.length+' de '+ab.length+' ajuste(s) em aberto</b> · '+pas.reduce((t,a)=>t+(parseInt(a.qtd)||0),0)+' de '+ab.reduce((t,a)=>t+(parseInt(a.qtd)||0),0)+' pacotes · realizados '+(_laReal.de?('a partir de '+br(_laReal.de)):'')+(_laReal.de&&_laReal.ate?' ':'')+(_laReal.ate?('até '+br(_laReal.ate)):'')+'. ')
+         :'Sem filtro: aparecem todos. ')+
+      'Vale a data em que o ajuste foi feito, não a data com que ele entra no ELIGO.</div></div>';
+}
+function laResumoPorProduto(soRealizados){
   const mapa={};
   (laAjustes||[]).forEach(a=>{
     if((a.status||'aberto')!=='aberto') return;
+    if(soRealizados && !_laRealPassa(a)) return;
     const cod=String(a.cod||'').trim();
     const k=cod || ('n:'+_normNome(a.produto||''));
     if(!mapa[k]) mapa[k]={cod:cod||'—', nome:a.produto||'', saldo:0, itens:0, dias:{}, semErp:0};
@@ -27665,7 +27695,7 @@ function _laSituacao(a){
 /* Copia os ajustes de um grupo no formato "código quantidade",
    uma linha por produto — pronto para colar no ERP. */
 function laCopiarGrupo(grupo){
-  const lista=laResumoPorProduto().filter(p=>{
+  const lista=laResumoPorProduto(true).filter(p=>{                  // copia o que está na tela: respeita o filtro "realizados em"
     const t=(typeof _ajRefTipoProduto==='function' && p.cod!=='—') ? _ajRefTipoProduto(p.cod) : 'outro';
     return t===grupo;
   });
@@ -27937,7 +27967,7 @@ window.laRelGerar=laRelGerar;
 
 function renderLaResumo(){
   const el=document.getElementById('la-resumo-content'); if(!el) return;
-  const lista=laResumoPorProduto();
+  const lista=laResumoPorProduto(!_laExpandido);                    // a análise do dia (expandida) continua olhando tudo
   let html=laNavbar('s-la-resumo');
   // relatório de média de venda para imprimir
   html+='<button onclick="laRelAbrir()" class="btn btn-primary" style="width:100%;margin-bottom:8px;">📄 Gerar relatório de média de venda</button>';
@@ -27947,6 +27977,11 @@ function renderLaResumo(){
     (_laExpandido?'▲ Ver só os ajustes':'▼ Expandir — analisar o dia (estoque × venda média)')+'</button>';
 
   if(_laExpandido) return renderLaAnalise(el, html, lista);
+  html+=_laRealBarra();
+  if(!lista.length && _laRealAtivo() && (laAjustes||[]).some(a=>(a.status||'aberto')==='aberto')){
+    el.innerHTML=html+'<div style="background:var(--bg-primary);border:1px solid var(--border);border-radius:12px;padding:26px;text-align:center;"><div style="font-size:34px;">🔎</div><div style="font-size:15px;font-weight:800;margin-top:8px;">Nenhum ajuste realizado nesse período</div><div style="font-size:12px;color:var(--text-secondary);margin-top:5px;">Mude as datas ou limpe o filtro para ver os outros ajustes em aberto.</div></div>';
+    return;
+  }
 
   if(!lista.length){
     el.innerHTML=html+'<div style="background:var(--bg-primary);border:1px solid #a7f3d0;border-radius:12px;padding:26px;text-align:center;">'+
@@ -27994,7 +28029,7 @@ function renderLaResumo(){
         return '<tr style="border-top:1px solid #f1f5f9;background:'+(i%2?'#fafbfc':'#fff')+';">'+
           '<td style="padding:7px 8px;font-weight:700;">'+p.cod+'</td>'+
           '<td style="padding:7px 8px;">'+(p.nome||'')+
-            (dias.length?('<div style="font-size:10px;color:var(--text-muted);margin-top:1px;">'+dias.map(d=>d.slice(0,5)+': '+p.dias[d]).join(' · ')+'</div>'):'')+
+            (dias.length?('<div style="font-size:10px;color:var(--text-muted);margin-top:1px;">produção de '+dias.map(d=>d.slice(0,5)+': '+p.dias[d]).join(' · ')+'</div>'):'')+
             (p.semErp?('<div style="font-size:10px;color:#b91c1c;font-weight:700;margin-top:1px;">⚠ '+p.semErp+' sem entrada no ERP</div>'):'')+
           '</td>'+
           '<td style="padding:7px 8px;text-align:right;font-weight:800;color:#d97706;">'+p.saldo+'</td>'+
@@ -28866,8 +28901,9 @@ window.lamSalvar=lamSalvar;
 
 function renderLaAjustes(){
   const el=document.getElementById('la-ajustes-content'); if(!el) return;
-  const abertos=laAjustes.filter(a=>(a.status||'aberto')==='aberto');
-  const fechados=laAjustes.filter(a=>a.status==='fechado').slice(0,20);
+  const todosAbertos=laAjustes.filter(a=>(a.status||'aberto')==='aberto');
+  const abertos=todosAbertos.filter(_laRealPassa);
+  const fechados=laAjustes.filter(a=>a.status==='fechado').filter(_laRealPassa).slice(0,_laRealAtivo()?200:20);
   let html=laNavbar('s-la-ajustes')+
   // avisos de acompanhamento: o que espera embalagem e o que já foi priorizado
   (laSemEmbalar().length
@@ -28901,7 +28937,7 @@ function renderLaAjustes(){
     ((window.adminMode||window.setorAtual==='admin') && (laAjustes||[]).filter(a=>(a.status||'aberto')==='aberto').length
       ? '<button onclick="laLimparTudo()" style="flex:0 0 auto;background:#dc2626;border:1px solid #dc2626;color:#fff;border-radius:9px;padding:11px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;" title="Apagar todos os ajustes em aberto, inclusive os lançados pelo app">🗑 Limpar TUDO</button>'
       : '')+
-  '</div>'+'<div class="card" style="margin-bottom:12px;border-left:4px solid '+(abertos.length?'#dc2626':'#16a34a')+';background:'+(abertos.length?'#fef2f2':'rgba(22,163,74,.06)')+';"><div style="font-size:16px;font-weight:800;color:'+(abertos.length?'#dc2626':'#16a34a')+';">'+(abertos.length?'⚠️ '+abertos.length+' ajuste(s) em aberto':'✅ Nenhum ajuste em aberto')+'</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Cada entrada precisa de uma SAÍDA quando o dia for lançado no ERP.</div></div>';
+  '</div>'+_laRealBarra()+'<div class="card" style="margin-bottom:12px;border-left:4px solid '+(abertos.length?'#dc2626':'#16a34a')+';background:'+(abertos.length?'#fef2f2':'rgba(22,163,74,.06)')+';"><div style="font-size:16px;font-weight:800;color:'+(abertos.length?'#dc2626':'#16a34a')+';">'+(abertos.length?'⚠️ '+abertos.length+' ajuste(s) em aberto'+(_laRealAtivo()?' no período':''):(_laRealAtivo()&&todosAbertos.length?'🔎 Nenhum ajuste em aberto realizado nesse período':'✅ Nenhum ajuste em aberto'))+'</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Cada entrada precisa de uma SAÍDA quando o dia for lançado no ERP.</div></div>';
   if(abertos.length){
     html+=abertos.map(a=>{
       const diaJaLancado=laDiaLancado(a.data,a.tipo);
@@ -28917,6 +28953,7 @@ function renderLaAjustes(){
             // quando e por quem foi liberado
             '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">'+
               '🕐 liberado em '+(a.criadoEm||'—')+(a.criadoPor?(' por '+a.criadoPor):'')+'</div>'+
+            ((d=>d && d!==String(a.criadoEm||'').slice(0,10)?('<div style="font-size:11px;font-weight:700;color:#1e40af;margin-top:2px;">📅 ajuste realizado em '+d+' (data do ajuste no ERP)</div>'):'')(_laCfDiaDe(a)))+
             (a.qtdSolicitada&&a.qtdSolicitada!==a.qtd?'<div style="font-size:11px;color:var(--text-muted);">solicitado: '+a.qtdSolicitada+' pct</div>':'')+
           '</div>'+
           '<div style="text-align:right;white-space:nowrap;">'+
