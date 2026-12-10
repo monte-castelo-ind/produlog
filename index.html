@@ -5892,7 +5892,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='10/12/2026 · 76';
+  var VERSAO='10/12/2026 · 77';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -28353,10 +28353,40 @@ function _laRecPerdidas(semFiltro){ const tem=new Set(); (laAjustes||[]).forEach
   return (laSolicitacoes||[]).filter(x=>x.status==='aprovada' && (parseInt(x.qtdLiberada)||0)>0 && !tem.has(x.firestoreId))
     .map(x=>({id:x.firestoreId, dia:_laRecDia(x.decididoEm)||(x.timestamp?laDataKey(fmtData(new Date(Number(x.timestamp)))):''), quando:x.decididoEm||'', cod:String(x.cod||''), produto:x.produto||'', qtd:parseInt(x.qtdLiberada)||0, pediu:x.autor||x.solicitante||'', aprovou:x.decididoPor||''}))
     .filter(x=>semFiltro || !(_laRec.de||_laRec.ate) || _laRecNoPer(x.dia)).sort((a,b)=>String(a.dia).localeCompare(String(b.dia)) || a.produto.localeCompare(b.produto,'pt-BR')); }
+/* De qual dia de produção era cada liberação perdida.
+   O dia ficava gravado só no ajuste (que foi apagado), então aqui ele é RECONSTRUÍDO com a mesma regra
+   que o app usou na hora de aprovar: o dia de produção mais antigo, ainda não lançado no ERP naquele
+   momento, que tinha saldo embalado — olhando a produção, a embalagem e os dias lançados como estavam
+   na data e hora da aprovação, e descontando as liberações anteriores. É o dia provável, não um registro. */
+function _laRecDias(P){
+  const tsDe=t=>{ const m=String(t||'').match(/(\d{2})\/(\d{2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/); return m?new Date(+m[3],+m[2]-1,+m[1],m[4]!=null?+m[4]:23,m[5]!=null?+m[5]:59).getTime():0; };
+  const mesmo=(o,x)=>(x.cod && String(o.cod||'')!=='')?String(o.cod)===String(x.cod):(_normNome(o.produto||'')===_normNome(x.produto||''));
+  const usados={}, existentes=[...(laAjustes||[]), ...laApagados].filter(a=>!a.recriadoEm), res={};
+  P.slice().sort((a,b)=>(tsDe(a.quando)||0)-(tsDe(b.quando)||0)).forEach(x=>{
+    const T=tsDe(x.quando)||Date.now(), porDia={};
+    (registros||[]).forEach(r=>{ if(!mesmo(r,x) || !r.data) return; const t0=tsDe(r.data+' 00:00'); if(!t0 || t0>T) return;
+      const tipo=laTipo(r), dl=laDiasLancados[laDiaKey(r.data,tipo)]; if(dl && (Number(dl.timestamp)||0)<=T) return;                 // esse dia já estava lançado no ERP
+      const e=r.embalagem||{}; let emb=0;
+      if(Array.isArray(e.parciais) && e.parciais.length) emb=Math.max(0, e.parciais.filter(p=>!p.hora || !tsDe(p.hora) || tsDe(p.hora)<=T).reduce((t,p)=>t+(Number(p.qtd)||0),0));
+      else if(e.feito && (!e.horaFeito || !tsDe(e.horaFeito) || tsDe(e.horaFeito)<=T)) emb=Number(e.qtdEmbalada)||0;
+      const k=r.data+'|'+tipo, o=porDia[k]||(porDia[k]={data:r.data, tipo, emb:0, prod:0}); o.emb+=emb; o.prod+=(parseInt(r.qtd)||0); });
+    const dias=Object.values(porDia).sort((a,b)=>laDataKey(a.data).localeCompare(laDataKey(b.data)));
+    const ch=d=>(x.cod||_normNome(x.produto))+'|'+d.data;
+    const ocupado=d=>(usados[ch(d)]||0)+existentes.filter(a=>mesmo(a,x) && a.data===d.data && (Number(a.timestamp)||0)<=T).reduce((t,a)=>t+(parseInt(a.qtd)||0),0);
+    let fila=dias.map(d=>({...d, cap:Math.max(0,d.emb-ocupado(d))})).filter(d=>d.cap>0), base='embalado';
+    if(!fila.length){ fila=dias.map(d=>({...d, cap:Math.max(0,d.prod-ocupado(d))})).filter(d=>d.cap>0); base='produzido'; }
+    const partes=[]; let resta=x.qtd;
+    for(const d of fila){ if(resta<=0) break; const usa=Math.min(d.cap,resta); partes.push({data:d.data, tipo:d.tipo, qtd:usa}); resta-=usa; }
+    if(resta>0){ if(partes.length) partes[partes.length-1].qtd+=resta; else { const q=dias[0]; partes.push({data:q?q.data:'', tipo:q?q.tipo:'', qtd:resta}); } }
+    partes.forEach(p=>{ if(p.data){ const k=(x.cod||_normNome(x.produto))+'|'+p.data; usados[k]=(usados[k]||0)+p.qtd; } });
+    res[x.id]={partes, base, incerto:resta>0 || !fila.length};
+  });
+  return res;
+}
 const _laRecGuardados=()=>laApagados.filter(a=>!(_laRec.de||_laRec.ate) || _laRecNoPer(laDataKey(_laCfDiaDe(a))));
 function _laRecPintar(){
   const ov=document.getElementById('la-rec'); if(!ov) return; const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const P=_laRecPerdidas(), G=_laRecGuardados(), adm=!!(window.adminMode||window.setorAtual==='admin');
+  const P=_laRecPerdidas(), DP=_laRecDias(_laRecPerdidas(true)), G=_laRecGuardados(), adm=!!(window.adminMode||window.setorAtual==='admin');
   const cp='padding:9px 8px;border:1px solid var(--border-md,#d1d5db);border-radius:9px;font:inherit;font-size:14px;min-height:42px;box-sizing:border-box;', th='text-align:left;padding:7px 8px;font-size:11px;font-weight:800;color:var(--text-secondary);white-space:nowrap;', td='padding:7px 8px;border-top:1px solid #f1f5f9;font-size:12.5px;vertical-align:top;';
   const tit=(t,sub)=>'<div style="font-size:14px;font-weight:800;margin:16px 0 3px;">'+t+'</div><div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px;">'+sub+'</div>';
   let h='<div style="background:#fff;border-radius:16px;max-width:780px;width:100%;max-height:94vh;display:flex;flex-direction:column;">'+
@@ -28368,10 +28398,12 @@ function _laRecPintar(){
   // A) reconstruído pelas solicitações
   h+=tit('🛟 Liberações aprovadas que não têm mais ajuste ('+P.length+')','São liberações feitas pela tela <b>Decidir</b> cujo ajuste foi apagado. A solicitação ficou guardada, então dá para saber <b>o que, quanto e quando</b>. Não aparece aqui o que foi liberado pela <b>análise do dia</b>, lançado à mão ou trazido do refazimento: disso só sobrou o lançamento no ELIGO.');
   if(P.length){ const tot=P.reduce((t,x)=>t+x.qtd,0);
-    h+='<div style="border:1px solid var(--border);border-radius:10px;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:560px;"><thead><tr style="background:#f1f5f9;"><th style="'+th+'">Aprovado em</th><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+'text-align:right;">Liberado</th><th style="'+th+'">Pediu · aprovou</th></tr></thead><tbody>'+
+    h+='<div style="border:1px solid var(--border);border-radius:10px;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:690px;"><thead><tr style="background:#f1f5f9;"><th style="'+th+'">Aprovado em</th><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+'text-align:right;">Liberado</th><th style="'+th+'">Produção de (provável)</th><th style="'+th+'">Pediu · aprovou</th></tr></thead><tbody>'+
       P.map(x=>'<tr><td style="'+td+'white-space:nowrap;">'+esc(x.quando||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(x.cod||'—')+'</td><td style="'+td+'">'+esc(x.produto)+'</td><td style="'+td+'text-align:right;font-weight:800;color:#d97706;">'+x.qtd+'</td>'+
+        '<td style="'+td+'white-space:nowrap;">'+((d=>(!d||!d.partes.some(p=>p.data))?'<span style="color:var(--text-muted);">não deu para saber</span>':(d.partes.map(p=>'<b>'+esc(String(p.data).slice(0,5)||'s/ dia')+'</b>'+(d.partes.length>1?(': '+p.qtd):'')).join(' · ')+(d.incerto?' <span title="A quantidade passava do saldo daquele momento" style="color:#b45309;">⚠</span>':'')))(DP[x.id]))+'</td>'+
         '<td style="'+td+'color:var(--text-secondary);font-size:11.5px;">'+esc(x.pediu||'—')+' · '+esc(x.aprovou||'—')+'</td></tr>').join('')+
-      '<tr style="background:#fffbeb;"><td style="'+td+'font-weight:800;" colspan="3">Total · '+P.length+' liberação(ões)</td><td style="'+td+'text-align:right;font-weight:900;color:#d97706;">'+tot+'</td><td style="'+td+'"></td></tr></tbody></table></div>'+
+      '<tr style="background:#fffbeb;"><td style="'+td+'font-weight:800;" colspan="3">Total · '+P.length+' liberação(ões)</td><td style="'+td+'text-align:right;font-weight:900;color:#d97706;">'+tot+'</td><td style="'+td+'" colspan="2"></td></tr></tbody></table></div>'+
+      '<div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-top:7px;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:8px 11px;"><b>Sobre o dia da produção:</b> ele ficava gravado só no ajuste que foi apagado. O que aparece é o dia <b>provável</b>, refeito com a mesma regra da aprovação: o dia de produção mais antigo que, naquela data e hora, ainda não estava lançado no ERP e tinha saldo. Um ⚠ indica que a quantidade passava do saldo daquele momento. Quem confirma é o ELIGO, onde a entrada foi lançada com a data desse dia.</div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-secondary" style="flex:1;min-width:200px;margin:0;" onclick="laRecCopiar()">📋 Copiar código e quantidade (somado por produto)</button>'+
       (adm?'<button class="btn btn-primary" style="flex:1;min-width:200px;margin:0;" onclick="laRecRecriar()">↩ Recriar como ajustes em aberto</button>':'')+'</div>';
   } else h+='<div style="font-size:13px;color:var(--text-secondary);background:var(--bg-page);border-radius:10px;padding:12px;">Nenhuma liberação aprovada sem ajuste'+((_laRec.de||_laRec.ate)?' nesse período':'')+'.</div>';
@@ -28409,12 +28441,12 @@ async function _laXlsBaixar(arquivo, abas, botao){
 }
 /* Excel de "Apagados e recuperação": uma aba para cada lista da tela, com o mesmo filtro de datas */
 function laRecExcel(){
-  const P=_laRecPerdidas(), G=_laRecGuardados(); if(!P.length && !G.length){ alert('Nada para baixar'+((_laRec.de||_laRec.ate)?' nesse período.':'.')); return; }
+  const P=_laRecPerdidas(), DP=_laRecDias(_laRecPerdidas(true)), G=_laRecGuardados(); if(!P.length && !G.length){ alert('Nada para baixar'+((_laRec.de||_laRec.ate)?' nesse período.':'.')); return; }
   const br=k=>k?(k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4)):'', per=(_laRec.de||_laRec.ate)?('Realizados '+(_laRec.de?('a partir de '+br(_laRec.de)):'')+(_laRec.de&&_laRec.ate?' ':'')+(_laRec.ate?('até '+br(_laRec.ate)):'')):'Todas as datas', sub=per+' · emitido em '+agora()+' por '+_demAutor();
   _laXlsBaixar('apagados-e-recuperacao'+(_laRec.de?('-de-'+_laRec.de):'')+(_laRec.ate?('-ate-'+_laRec.ate):'')+((!_laRec.de&&!_laRec.ate)?('-'+laDataKey(laDataHoje())):'')+'.xlsx', [
     {nome:'Aprovadas sem ajuste', cor:'B45309', titulo:'Liberações aprovadas que não têm mais ajuste · Monte Castelo', sub:sub+' · lidas das solicitações (não inclui o que foi liberado pela análise do dia, à mão ou trazido do refazimento)',
-      cab:['Aprovado em','Cód','Produto','Liberado','Pediu','Aprovou'], larg:[18,8,40,10,18,18], texto:[1], direita:[3], negrito:[2,3], totalCol:3,
-      linhas:P.map(x=>[x.quando||'', String(x.cod||''), x.produto, x.qtd, x.pediu||'', x.aprovou||''])},
+      cab:['Aprovado em','Cód','Produto','Liberado','Produção de (provável)','Pediu','Aprovou'], larg:[18,8,40,10,26,18,18], texto:[1,4], direita:[3], negrito:[2,3], totalCol:3,
+      linhas:P.map(x=>{ const d=DP[x.id]; return [x.quando||'', String(x.cod||''), x.produto, x.qtd, (!d||!d.partes.some(p=>p.data))?'não deu para saber':(d.partes.map(p=>(p.data||'s/ dia')+(d.partes.length>1?(': '+p.qtd):'')).join(' · ')+(d.incerto?' (acima do saldo)':'')), x.pediu||'', x.aprovou||'']; })},
     {nome:'Apagados guardados', cor:'475569', titulo:'Ajustes apagados que o app guardou · Monte Castelo', sub:sub,
       cab:['Realizado em','Produção de','Cód','Produto','Qtd','ELIGO nº','Apagado em','Apagado por','Motivo'], larg:[14,13,8,40,9,13,18,16,18], texto:[2,5], direita:[4], negrito:[3,4], totalCol:4,
       linhas:G.map(a=>[_laCfDiaDe(a)||'', a.data||'', String(a.cod||''), a.produto||'', parseInt(a.qtd)||0, a.eligoEntradaId||'', a.apagadoEm||'', a.apagadoPor||'', a.apagadoMotivo||''])}
