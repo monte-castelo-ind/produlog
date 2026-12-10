@@ -5841,6 +5841,47 @@
   
   <!-- PLANEJAMENTO - IMPORTAR ESTOQUE -->
   <script>
+/* ══ CAMPOS DE DATA: não redesenhar a tela no meio da escolha ═══════════
+   O navegador avisa "mudou" a cada passo de um campo de data: a cada número digitado
+   (digitando o ano 2026, ele passa por 0002, 0020, 0202…) e também quando se escolhe o mês
+   ou o ano na listinha do calendário, que continua aberto. Como muitas telas se redesenham
+   quando a data muda, o campo era trocado no meio da escolha: o calendário fechava, o cursor
+   sumia e o ano ficava errado.
+   Regra, para TODOS os campos de data do app:
+   • digitando: a mudança só vale quando a pessoa termina (sai do campo ou aperta Enter);
+   • pelo calendário: vale na hora quando ela toca num DIA; se só trocou mês/ano na listinha,
+     espera o dia (ou sair do campo);
+   • iPhone/iPad (a rodinha): vale quando ela toca em "OK"/sai do campo.
+   Ano fora de 1900–2100 nunca é aplicado. */
+(function(){
+  var liberado=new WeakSet(), ultTecla=new WeakMap();
+  var ios=/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  function ehData(el){ return el && el.tagName==='INPUT' && el.type==='date'; }
+  function anoOk(v){ if(!v) return true; var a=parseInt(String(v).slice(0,4),10); return a>=1900 && a<=2100; }
+  function aplicar(el){ if(!el || !el.isConnected) return; if(el.dataset.plPend!=='1') return; el.dataset.plPend='';
+    if(!anoOk(el.value)){ el.value=el.dataset.plPrev||''; return; }                      // ano pela metade: volta ao que estava
+    el.dataset.plPrev=el.value;
+    ['input','change'].forEach(function(t){ var ev=new Event(t,{bubbles:true}); liberado.add(ev); el.dispatchEvent(ev); }); }
+  document.addEventListener('focusin', function(e){ var el=e.target; if(ehData(el) && el.dataset.plPend!=='1') el.dataset.plPrev=el.value; }, true);
+  document.addEventListener('keydown', function(e){ var el=e.target; if(!ehData(el)) return; ultTecla.set(el, Date.now());
+    if(e.key==='Enter' && el.dataset.plPend==='1'){ e.preventDefault(); aplicar(el); } }, true);
+  function segura(e){ var el=e.target; if(!ehData(el) || liberado.has(e)) return;
+    var v=el.value, prev=el.dataset.plPrev||'', teclado=(Date.now()-(ultTecla.get(el)||0))<700, passa=false;
+    if(!ios && !teclado && anoOk(v)){
+      if(!v) passa=true;                                                                   // limpou pelo calendário
+      else if(prev) passa=(v.slice(0,7)===prev.slice(0,7)) || (v.slice(8)!==prev.slice(8)); // tocou num dia (mesmo mês, ou o dia mudou)
+      else { var h=new Date(), m=h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); passa=(v.slice(0,7)===m); }
+    }
+    if(passa){ el.dataset.plPend=''; el.dataset.plPrev=v; return; }
+    e.stopPropagation(); el.dataset.plPend='1';                                            // guarda para quando a pessoa terminar
+  }
+  document.addEventListener('change', segura, true);
+  document.addEventListener('input', segura, true);
+  // terminou: saiu do campo. Espera um instante para não atropelar o toque num botão ao lado.
+  document.addEventListener('focusout', function(e){ var el=e.target; if(ehData(el) && el.dataset.plPend==='1') setTimeout(function(){ aplicar(el); }, 180); }, true);
+})();
+</script>
+<script>
 /* ══ DIAGNÓSTICO DE TRAVAMENTO ══════════════════════════════════════
    No celular não dá para abrir o console, e quando a aba morre nada
    fica na tela. Este bloco anota, a cada passo, o que o app estava
@@ -5851,7 +5892,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='10/12/2026 · 73';
+  var VERSAO='10/12/2026 · 74';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
