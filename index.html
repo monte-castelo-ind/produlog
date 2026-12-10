@@ -5851,7 +5851,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='08/12/2026 · 69';
+  var VERSAO='10/12/2026 · 72';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -26577,6 +26577,7 @@ onSnapshot(collection(db,'ajustesAbertos'), snap=>{
     if(t==='s-la-resumo') renderLaResumo();
     if(t==='s-la-dias') renderLaDias();
     if(document.getElementById('la-rec') && typeof _laRecPintar==='function') _laRecPintar();
+    if(document.getElementById('la-pos') && typeof _laPosPintar==='function' && document.activeElement?.type!=='search' && document.activeElement?.type!=='date') _laPosPintar();
     _laBadge();
   }catch(e){ console.error('ajustesAbertos snap',e); }
 });
@@ -27513,7 +27514,8 @@ function _laRealBarra(){
       '<label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;">de <input type="date" value="'+_laReal.de+'" onchange="laRealSet(\'de\',this.value)" aria-label="Realizados a partir de" style="'+cp+'"></label>'+
       '<label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;">até <input type="date" value="'+_laReal.ate+'" onchange="laRealSet(\'ate\',this.value)" aria-label="Realizados até" style="'+cp+'"></label>'+
       '<button onclick="laRealSet(\'hoje\')" style="'+ch+'">Hoje</button><button onclick="laRealSet(\'7\')" style="'+ch+'">7 dias</button>'+
-      (at?'<button onclick="laRealSet(\'limpar\')" style="'+ch+'color:#b91c1c;border-color:#fecaca;">✕ Limpar filtro</button>':'')+'</div>'+
+      (at?'<button onclick="laRealSet(\'limpar\')" style="'+ch+'color:#b91c1c;border-color:#fecaca;">✕ Limpar filtro</button>':'')+
+      '<button onclick="laPosAbrir()" style="'+ch+'background:#1e3a8a;color:#fff;border-color:#1e3a8a;margin-left:auto;">📊 Posição completa do período</button></div>'+
     '<div style="font-size:11.5px;margin-top:7px;line-height:1.5;color:'+(at?'#1e40af':'var(--text-muted)')+';">'+
       (at?('<b>Mostrando '+pas.length+' de '+ab.length+' ajuste(s) em aberto</b> · '+pas.reduce((t,a)=>t+(parseInt(a.qtd)||0),0)+' de '+ab.reduce((t,a)=>t+(parseInt(a.qtd)||0),0)+' pacotes · realizados '+(_laReal.de?('a partir de '+br(_laReal.de)):'')+(_laReal.de&&_laReal.ate?' ':'')+(_laReal.ate?('até '+br(_laReal.ate)):'')+'. ')
          :'Sem filtro: aparecem todos. ')+
@@ -28305,10 +28307,10 @@ function laRecSet(c, v){ if(c==='limpar') _laRec={de:'', ate:''}; else _laRec[c]
 const _laRecDia=t=>{ const m=String(t||'').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?(m[3]+'-'+m[2]+'-'+m[1]):''; };
 const _laRecNoPer=k=>!!k && (!_laRec.de || k>=_laRec.de) && (!_laRec.ate || k<=_laRec.ate);
 /* solicitações aprovadas cuja liberação não existe mais em lugar nenhum (nem aberta, nem fechada, nem guardada) */
-function _laRecPerdidas(){ const tem=new Set(); (laAjustes||[]).forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); }); laApagados.forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); });
+function _laRecPerdidas(semFiltro){ const tem=new Set(); (laAjustes||[]).forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); }); laApagados.forEach(a=>{ if(a.solicitacaoId) tem.add(a.solicitacaoId); });
   return (laSolicitacoes||[]).filter(x=>x.status==='aprovada' && (parseInt(x.qtdLiberada)||0)>0 && !tem.has(x.firestoreId))
     .map(x=>({id:x.firestoreId, dia:_laRecDia(x.decididoEm)||(x.timestamp?laDataKey(fmtData(new Date(Number(x.timestamp)))):''), quando:x.decididoEm||'', cod:String(x.cod||''), produto:x.produto||'', qtd:parseInt(x.qtdLiberada)||0, pediu:x.autor||x.solicitante||'', aprovou:x.decididoPor||''}))
-    .filter(x=>!(_laRec.de||_laRec.ate) || _laRecNoPer(x.dia)).sort((a,b)=>String(a.dia).localeCompare(String(b.dia)) || a.produto.localeCompare(b.produto,'pt-BR')); }
+    .filter(x=>semFiltro || !(_laRec.de||_laRec.ate) || _laRecNoPer(x.dia)).sort((a,b)=>String(a.dia).localeCompare(String(b.dia)) || a.produto.localeCompare(b.produto,'pt-BR')); }
 const _laRecGuardados=()=>laApagados.filter(a=>!(_laRec.de||_laRec.ate) || _laRecNoPer(laDataKey(_laCfDiaDe(a))));
 function _laRecPintar(){
   const ov=document.getElementById('la-rec'); if(!ov) return; const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -28324,7 +28326,8 @@ function _laRecPintar(){
   h+=tit('🛟 Liberações aprovadas que não têm mais ajuste ('+P.length+')','São liberações feitas pela tela <b>Decidir</b> cujo ajuste foi apagado. A solicitação ficou guardada, então dá para saber <b>o que, quanto e quando</b>. Não aparece aqui o que foi liberado pela <b>análise do dia</b>, lançado à mão ou trazido do refazimento: disso só sobrou o lançamento no ELIGO.');
   if(P.length){ const tot=P.reduce((t,x)=>t+x.qtd,0);
     h+='<div style="border:1px solid var(--border);border-radius:10px;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:560px;"><thead><tr style="background:#f1f5f9;"><th style="'+th+'">Aprovado em</th><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+'text-align:right;">Liberado</th><th style="'+th+'">Pediu · aprovou</th></tr></thead><tbody>'+
-      P.map(x=>'<tr><td style="'+td+'white-space:nowrap;">'+esc(x.quando||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(x.cod||'—')+'</td><td style="'+td+'">'+esc(x.produto)+'</td><td style="'+td+'text-align:right;font-weight:800;color:#d97706;">'+x.qtd+'</td><td style="'+td+'color:var(--text-secondary);font-size:11.5px;">'+esc(x.pediu||'—')+' · '+esc(x.aprovou||'—')+'</td></tr>').join('')+
+      P.map(x=>'<tr><td style="'+td+'white-space:nowrap;">'+esc(x.quando||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(x.cod||'—')+'</td><td style="'+td+'">'+esc(x.produto)+'</td><td style="'+td+'text-align:right;font-weight:800;color:#d97706;">'+x.qtd+'</td>'+
+        '<td style="'+td+'color:var(--text-secondary);font-size:11.5px;">'+esc(x.pediu||'—')+' · '+esc(x.aprovou||'—')+'</td></tr>').join('')+
       '<tr style="background:#fffbeb;"><td style="'+td+'font-weight:800;" colspan="3">Total · '+P.length+' liberação(ões)</td><td style="'+td+'text-align:right;font-weight:900;color:#d97706;">'+tot+'</td><td style="'+td+'"></td></tr></tbody></table></div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-secondary" style="flex:1;min-width:200px;margin:0;" onclick="laRecCopiar()">📋 Copiar código e quantidade (somado por produto)</button>'+
       (adm?'<button class="btn btn-primary" style="flex:1;min-width:200px;margin:0;" onclick="laRecRecriar()">↩ Recriar como ajustes em aberto</button>':'')+'</div>';
@@ -28361,6 +28364,96 @@ async function laRecRestaurar(arqId){
     catch(e){ alert('Não consegui restaurar '+(a.produto||'')+': '+((e&&e.message)||e)); return; } }
 }
 Object.assign(window,{laRecAbrir, laRecSet, laRecCopiar, laRecRecriar, laRecRestaurar});
+
+/* ── POSIÇÃO COMPLETA DOS AJUSTES REALIZADOS ──────────────────────
+   Junta num lugar só TUDO o que foi liberado num período, pela data em que foi feito:
+   o que está em aberto, o que já foi estornado, o que foi apagado e está guardado, e o que foi
+   apagado antes de existir o arquivo mas ainda dá para ler na solicitação aprovada.
+   É só consulta: não muda nada. */
+let _laPos={de:'', ate:'', sit:'todos', tipo:'todos', busca:'', vista:'produto'};
+const LA_POS_SIT={aberto:['Em aberto','#dc2626','#fef2f2'], fechado:['Estornado','#16a34a','#f0fdf4'], guardado:['Apagado (guardado)','#64748b','#f1f5f9'], perdido:['Apagado · lido da solicitação','#b45309','#fffbeb']};
+function laPosAbrir(){ _laPos={..._laPos, de:_laReal.de||_laPos.de||'', ate:_laReal.ate||'', busca:''}; document.getElementById('la-pos')?.remove();
+  const ov=document.createElement('div'); ov.id='la-pos'; ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3200;display:flex;align-items:center;justify-content:center;padding:10px;'; ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  document.body.appendChild(ov); _laPosPintar(); }
+function laPosSet(c, v){ if(c==='de'||c==='ate') _laPos[c]=/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:''; else _laPos[c]=v; _laPosPintar(c==='busca'); }
+/* todas as liberações conhecidas, cada uma com a sua situação */
+function _laPosTodas(){
+  const origem=a=>a.origemRefaz||a.solicitante==='(refazimento)'?'refazimento':(a.solicitante==='(análise diária)'?'análise do dia':(a.solicitacaoId?'Decidir':(a.entradaManual?'à mão':'app')));
+  const de=(a,sit)=>({sit, dia:_laCfDiaDe(a), quando:a.dataAjusteErp?('ERP '+a.dataAjusteErp):(a.criadoEm||''), cod:String(a.cod||''), produto:a.produto||'', qtd:parseInt(a.qtd)||0, prod:a.data||'', eligo:a.eligoEntradaId||'', origem:origem(a), quem:a.criadoPor||'',
+    obs:sit==='fechado'?('estornado em '+String(a.fechadoEm||'').slice(0,10)):(sit==='guardado'?('apagado em '+String(a.apagadoEm||'').slice(0,10)):(a.recriadoEm?'recriado pela solicitação':'')), tipo:_laCfTipoDe(a)});
+  const L=[]; (laAjustes||[]).forEach(a=>{ const st=a.status||'aberto'; if(st==='aberto'||st==='fechado') L.push(de(a,st)); });
+  laApagados.forEach(a=>L.push(de(a,'guardado')));
+  _laRecPerdidas(true).forEach(x=>L.push({sit:'perdido', dia:x.quando?String(x.quando).slice(0,10):'', quando:x.quando||'', cod:x.cod, produto:x.produto, qtd:x.qtd, prod:'', eligo:'', origem:'Decidir', quem:x.aprovou||'', obs:'ajuste apagado; dia de produção não ficou guardado', tipo:_laCfTipoDe({cod:x.cod})}));
+  return L.filter(x=>x.qtd>0);
+}
+function _laPosFiltradas(){ const q=_normNome(_laPos.busca||'').trim();
+  return _laPosTodas().filter(x=>{ const k=x.dia?laDataKey(x.dia):''; if((_laPos.de||_laPos.ate) && (!k || (_laPos.de&&k<_laPos.de) || (_laPos.ate&&k>_laPos.ate))) return false;
+    if(_laPos.tipo!=='todos' && x.tipo!==_laPos.tipo) return false; if(q && !_normNome(x.produto+' '+x.cod).includes(q)) return false; return true; }); }
+function _laPosPorProduto(L){ const m={}; L.forEach(x=>{ const k=x.cod||_normNome(x.produto); const o=m[k]||(m[k]={cod:x.cod, produto:x.produto, total:0, aberto:0, fechado:0, guardado:0, perdido:0, n:0, dias:new Set()}); o.total+=x.qtd; o[x.sit]+=x.qtd; o.n++; if(x.dia) o.dias.add(x.dia.slice(0,5)); });
+  return Object.values(m).sort((a,b)=>a.produto.localeCompare(b.produto,'pt-BR')); }
+function _laPosPintar(soLista){
+  const ov=document.getElementById('la-pos'); if(!ov) return; const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const base=_laPosFiltradas(), L=_laPos.sit==='todos'?base:base.filter(x=>x.sit===_laPos.sit || (_laPos.sit==='apagado' && (x.sit==='guardado'||x.sit==='perdido')));
+  const soma=f=>base.filter(f).reduce((t,x)=>t+x.qtd,0), nn=f=>base.filter(f).length, apag=x=>x.sit==='guardado'||x.sit==='perdido';
+  const th='text-align:left;padding:8px 9px;font-size:11px;font-weight:800;color:#475569;white-space:nowrap;position:sticky;top:0;background:#f1f5f9;', td='padding:7px 9px;border-top:1px solid #eef2f6;font-size:12.5px;vertical-align:top;', num='text-align:right;white-space:nowrap;';
+  const chip=(k,r,n)=>'<button onclick="laPosSet(\'sit\',\''+k+'\')" style="border-radius:99px;padding:8px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;border:1.5px solid '+(_laPos.sit===k?'#1e3a8a':'#cbd5e1')+';background:'+(_laPos.sit===k?'#1e3a8a':'#fff')+';color:'+(_laPos.sit===k?'#fff':'#334155')+';">'+r+' <span style="opacity:.75;font-weight:600;">'+n+'</span></button>';
+  const seg=(c,k,r)=>'<button onclick="laPosSet(\''+c+'\',\''+k+'\')" style="border-radius:9px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;border:1px solid '+(_laPos[c]===k?'#0f172a':'#cbd5e1')+';background:'+(_laPos[c]===k?'#0f172a':'#fff')+';color:'+(_laPos[c]===k?'#fff':'#334155')+';">'+r+'</button>';
+  const kpi=(v,n,r,cor)=>'<div style="flex:1;min-width:128px;background:#fff;border:1px solid #e2e8f0;border-bottom:4px solid '+cor+';border-radius:11px;padding:9px 12px;"><div style="font-size:21px;font-weight:900;color:'+cor+';line-height:1.1;">'+v.toLocaleString('pt-BR')+' <span style="font-size:11px;font-weight:600;color:#94a3b8;">pct</span></div><div style="font-size:11px;font-weight:700;color:#64748b;margin-top:2px;">'+r+' · '+n+' ajuste'+(n===1?'':'s')+'</div></div>';
+  const cp='padding:9px 8px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;font-size:14px;min-height:42px;box-sizing:border-box;';
+  let corpo='';
+  if(!L.length) corpo='<div style="padding:30px;text-align:center;color:#64748b;font-size:14px;">Nenhum ajuste realizado com esses filtros.</div>';
+  else if(_laPos.vista==='produto'){ const P=_laPosPorProduto(L), T=k=>P.reduce((t,p)=>t+p[k],0), c0=v=>v?v.toLocaleString('pt-BR'):'<span style="color:#cbd5e1;">—</span>';
+    corpo='<table style="width:100%;border-collapse:collapse;min-width:680px;"><thead><tr><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+num+'">Liberado</th><th style="'+th+num+'color:#dc2626;">Em aberto</th><th style="'+th+num+'color:#16a34a;">Estornado</th><th style="'+th+num+'">Apagado</th><th style="'+th+'">Realizado em</th></tr></thead><tbody>'+
+      P.map(p=>'<tr><td style="'+td+'font-weight:700;color:#64748b;">'+esc(p.cod||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(p.produto)+' <span style="font-weight:500;font-size:11px;color:#94a3b8;">'+p.n+'×</span></td><td style="'+td+num+'font-weight:900;font-size:14px;">'+p.total.toLocaleString('pt-BR')+'</td><td style="'+td+num+'font-weight:800;color:#dc2626;">'+c0(p.aberto)+'</td><td style="'+td+num+'font-weight:700;color:#16a34a;">'+c0(p.fechado)+'</td><td style="'+td+num+'font-weight:700;color:#64748b;">'+c0(p.guardado+p.perdido)+'</td><td style="'+td+'font-size:11.5px;color:#64748b;">'+[...p.dias].sort((a,b)=>(a.slice(3)+a.slice(0,2)).localeCompare(b.slice(3)+b.slice(0,2))).join(' · ')+'</td></tr>').join('')+
+      '<tr style="background:#0f172a;color:#fff;"><td style="padding:10px 9px;font-weight:800;" colspan="2">TOTAL · '+P.length+' produto(s)</td><td style="padding:10px 9px;'+num+'font-weight:900;font-size:15px;">'+T('total').toLocaleString('pt-BR')+'</td><td style="padding:10px 9px;'+num+'font-weight:800;color:#fca5a5;">'+T('aberto').toLocaleString('pt-BR')+'</td><td style="padding:10px 9px;'+num+'font-weight:800;color:#86efac;">'+T('fechado').toLocaleString('pt-BR')+'</td><td style="padding:10px 9px;'+num+'font-weight:800;color:#cbd5e1;">'+(T('guardado')+T('perdido')).toLocaleString('pt-BR')+'</td><td></td></tr></tbody></table>'; }
+  else { const D=L.slice().sort((a,b)=>(laDataKey(a.dia||'01/01/2000')+a.quando).localeCompare(laDataKey(b.dia||'01/01/2000')+b.quando) || a.produto.localeCompare(b.produto,'pt-BR'));
+    corpo='<table style="width:100%;border-collapse:collapse;min-width:820px;"><thead><tr><th style="'+th+'">Realizado em</th><th style="'+th+'">Cód</th><th style="'+th+'">Produto</th><th style="'+th+num+'">Qtd</th><th style="'+th+'">Situação</th><th style="'+th+'">Produção de</th><th style="'+th+'">ELIGO nº</th><th style="'+th+'">Como · quem</th></tr></thead><tbody>'+
+      D.map(x=>{ const S=LA_POS_SIT[x.sit]; return '<tr><td style="'+td+'white-space:nowrap;"><b>'+esc(x.dia||'—')+'</b><div style="font-size:10.5px;color:#94a3b8;">'+esc(String(x.quando).replace(x.dia,'').trim())+'</div></td><td style="'+td+'font-weight:700;color:#64748b;">'+esc(x.cod||'—')+'</td><td style="'+td+'font-weight:700;">'+esc(x.produto)+'</td><td style="'+td+num+'font-weight:900;font-size:14px;">'+x.qtd.toLocaleString('pt-BR')+'</td>'+
+        '<td style="'+td+'"><span style="display:inline-block;background:'+S[2]+';color:'+S[1]+';border:1px solid '+S[1]+'33;border-radius:99px;padding:2px 9px;font-size:11px;font-weight:800;white-space:nowrap;">'+S[0]+'</span>'+(x.obs?('<div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">'+esc(x.obs)+'</div>'):'')+'</td>'+
+        '<td style="'+td+'white-space:nowrap;">'+esc(x.prod||'—')+'</td><td style="'+td+'">'+esc(x.eligo||'—')+'</td><td style="'+td+'font-size:11.5px;color:#64748b;">'+esc(x.origem)+(x.quem?(' · '+esc(x.quem)):'')+'</td></tr>'; }).join('')+
+      '<tr style="background:#0f172a;color:#fff;"><td style="padding:10px 9px;font-weight:800;" colspan="3">TOTAL · '+D.length+' ajuste(s)</td><td style="padding:10px 9px;'+num+'font-weight:900;font-size:15px;">'+D.reduce((t,x)=>t+x.qtd,0).toLocaleString('pt-BR')+'</td><td colspan="4"></td></tr></tbody></table>'; }
+  if(soLista){ const c=document.getElementById('la-pos-corpo'); if(c){ c.innerHTML=corpo; return; } }
+  const br=k=>k?(k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4)):'';
+  ov.innerHTML='<div style="background:#f1f5f9;border-radius:16px;max-width:1080px;width:100%;height:96vh;display:flex;flex-direction:column;overflow:hidden;">'+
+    '<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;padding:14px 18px;"><div style="display:flex;align-items:center;gap:10px;"><div style="flex:1;"><div style="font-size:18px;font-weight:900;">📊 Posição dos ajustes realizados</div>'+
+      '<div style="font-size:12px;color:#cbd5e1;margin-top:2px;">'+((_laPos.de||_laPos.ate)?('Realizados '+(_laPos.de?('a partir de '+br(_laPos.de)):'')+(_laPos.de&&_laPos.ate?' ':'')+(_laPos.ate?('até '+br(_laPos.ate)):'')):'Todas as datas')+' · em aberto, estornados e apagados, juntos · atualizado agora ('+agora().slice(-5)+')</div></div>'+
+      '<button onclick="document.getElementById(\'la-pos\').remove()" aria-label="Fechar" style="border:0;background:rgba(255,255,255,.14);color:#fff;width:40px;height:40px;border-radius:10px;font-size:18px;cursor:pointer;">✕</button></div></div>'+
+    '<div style="padding:12px 16px 0;overflow-y:auto;flex:1;display:flex;flex-direction:column;">'+
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;">'+
+        '<b style="font-size:13px;">📅 Realizados</b><label style="font-size:12px;color:#64748b;">de <input type="date" value="'+_laPos.de+'" onchange="laPosSet(\'de\',this.value)" aria-label="Posição a partir de" style="'+cp+'"></label><label style="font-size:12px;color:#64748b;">até <input type="date" value="'+_laPos.ate+'" onchange="laPosSet(\'ate\',this.value)" aria-label="Posição até" style="'+cp+'"></label>'+
+        '<span style="flex:1;"></span>'+seg('tipo','todos','Todos')+seg('tipo','pao','🍞 Pão')+seg('tipo','salgado','🥐 Salgado')+
+        '<input type="search" value="'+esc(_laPos.busca)+'" placeholder="🔍 produto ou código" oninput="laPosSet(\'busca\',this.value)" style="'+cp+'flex:1 1 170px;min-width:150px;"></div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">'+kpi(soma(()=>true),base.length,'Liberado no período','#1e3a8a')+kpi(soma(x=>x.sit==='aberto'),nn(x=>x.sit==='aberto'),'Em aberto','#dc2626')+kpi(soma(x=>x.sit==='fechado'),nn(x=>x.sit==='fechado'),'Estornado','#16a34a')+kpi(soma(apag),nn(apag),'Apagado','#64748b')+'</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;">'+chip('todos','Todos',base.length)+chip('aberto','Em aberto',nn(x=>x.sit==='aberto'))+chip('fechado','Estornados',nn(x=>x.sit==='fechado'))+chip('apagado','Apagados',nn(apag))+
+        '<span style="flex:1;"></span>'+seg('vista','produto','Por produto')+seg('vista','detalhe','Um a um')+'</div>'+
+      '<div id="la-pos-corpo" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;margin-top:10px;overflow:auto;flex:1;min-height:180px;">'+corpo+'</div>'+
+      '<div style="font-size:11.5px;color:#64748b;line-height:1.55;margin:8px 2px;"><b>O que entra:</b> tudo o que o app tem registrado — ajustes em aberto, estornados, os apagados que ficaram guardados e os apagados antes disso que ainda constam numa solicitação aprovada. <b>O que não entra:</b> o que foi liberado pela análise do dia ou à mão e apagado antes da versão 69; disso só existe o lançamento no ELIGO.</div></div>'+
+    '<div style="padding:10px 16px 14px;background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-secondary" style="flex:1;min-width:210px;margin:0;" onclick="laPosCopiar()">📋 Copiar código e quantidade</button><button class="btn btn-primary" style="flex:1;min-width:210px;margin:0;" onclick="laPosImprimir()">🖨 Imprimir / PDF</button></div></div>';
+}
+const _laPosVisiveis=()=>{ const b=_laPosFiltradas(); return _laPos.sit==='todos'?b:b.filter(x=>x.sit===_laPos.sit || (_laPos.sit==='apagado' && (x.sit==='guardado'||x.sit==='perdido'))); };
+function laPosCopiar(){ const P=_laPosPorProduto(_laPosVisiveis()).filter(p=>p.cod); if(!P.length){ alert('Nada com código para copiar.'); return; } _copiarTexto(P.map(p=>p.cod+' '+p.total).join('\n'), P.length+' produto(s) copiado(s)'); }
+function laPosImprimir(){
+  const L=_laPosVisiveis(); if(!L.length){ alert('Nada para imprimir com esses filtros.'); return; } const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const P=_laPosPorProduto(L), D=L.slice().sort((a,b)=>(laDataKey(a.dia||'01/01/2000')+a.quando).localeCompare(laDataKey(b.dia||'01/01/2000')+b.quando)), n=v=>v?v.toLocaleString('pt-BR'):'—', br=k=>k?(k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4)):'';
+  const T=k=>P.reduce((t,p)=>t+p[k],0), per=(_laPos.de||_laPos.ate)?('Realizados '+(_laPos.de?('a partir de '+br(_laPos.de)):'')+(_laPos.de&&_laPos.ate?' ':'')+(_laPos.ate?('até '+br(_laPos.ate)):'')):'Todas as datas';
+  const filtros=[per, _laPos.sit==='todos'?'todas as situações':('só '+({aberto:'em aberto',fechado:'estornados',apagado:'apagados'})[_laPos.sit]), _laPos.tipo==='todos'?'':(_laPos.tipo==='pao'?'pão':'salgado')].filter(Boolean).join(' · ');
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Posição dos ajustes realizados</title><style>@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:"Segoe UI",Inter,Arial,sans-serif;color:#0f172a;margin:0;font-size:10px;}'+
+    '.cab{background:#1e3a8a;color:#fff;border-radius:9px;padding:10px 14px;margin-bottom:8px;}.cab b{font-size:16px;display:block;}.cab span{font-size:10px;opacity:.9;}'+
+    '.kp{display:flex;gap:6px;margin-bottom:9px;}.kp div{flex:1;border:1px solid #e2e8f0;border-left:4px solid var(--c);border-radius:7px;padding:5px 9px;}.kp b{display:block;font-size:15px;color:var(--c);}.kp span{font-size:8px;color:#64748b;text-transform:uppercase;font-weight:700;letter-spacing:.04em;}'+
+    'h3{font-size:11px;margin:10px 0 4px;color:#1e3a8a;text-transform:uppercase;letter-spacing:.05em;}table{width:100%;border-collapse:collapse;border:1px solid #cbd5e1;}thead{display:table-header-group;}tr{break-inside:avoid;}th{background:#eef2f8;font-size:8.4px;text-transform:uppercase;text-align:left;padding:4px 6px;border-bottom:1px solid #cbd5e1;}td{padding:3.6px 6px;border-bottom:1px solid #eef2f6;}tbody tr:nth-child(even) td{background:#f8fafc;}.n{text-align:right;white-space:nowrap;}th.n{text-align:right;}.t td{background:#0f172a!important;color:#fff;font-weight:800;}'+
+    '.pe{margin-top:8px;font-size:8px;color:#94a3b8;display:flex;justify-content:space-between;}.bar{position:fixed;top:0;left:0;right:0;background:#0f172a;color:#fff;padding:9px 16px;display:flex;font-size:13px;}.bar button{margin-left:auto;padding:8px 18px;font-size:13px;font-weight:700;border-radius:8px;border:0;background:#f59e0b;cursor:pointer;}@media screen{body{background:#e2e8f0;padding:60px 18px 20px;}.fl{background:#fff;max-width:860px;margin:0 auto;padding:20px;border-radius:6px;}}@media print{.bar{display:none;}}'+
+    '</style></head><body><div class="bar"><span>Posição dos ajustes · marque “Gráficos de plano de fundo” para sair colorido</span><button onclick="window.print()">🖨 Imprimir / salvar em PDF</button></div><div class="fl">'+
+    '<div class="cab"><b>Posição dos ajustes realizados</b><span>'+esc(filtros)+' · emitido em '+esc(agora())+' por '+esc(_demAutor())+'</span></div>'+
+    '<div class="kp"><div style="--c:#1e3a8a;"><b>'+n(T('total'))+'</b><span>liberado · '+L.length+' ajustes</span></div><div style="--c:#dc2626;"><b>'+n(T('aberto'))+'</b><span>em aberto</span></div><div style="--c:#16a34a;"><b>'+n(T('fechado'))+'</b><span>estornado</span></div><div style="--c:#64748b;"><b>'+n(T('guardado')+T('perdido'))+'</b><span>apagado</span></div></div>'+
+    '<h3>Por produto</h3><table><thead><tr><th>Cód</th><th>Produto</th><th class="n">Liberado</th><th class="n">Em aberto</th><th class="n">Estornado</th><th class="n">Apagado</th><th>Realizado em</th></tr></thead><tbody>'+
+      P.map(p=>'<tr><td>'+esc(p.cod||'—')+'</td><td><b>'+esc(p.produto)+'</b></td><td class="n"><b>'+n(p.total)+'</b></td><td class="n">'+n(p.aberto)+'</td><td class="n">'+n(p.fechado)+'</td><td class="n">'+n(p.guardado+p.perdido)+'</td><td>'+[...p.dias].join(' · ')+'</td></tr>').join('')+
+      '<tr class="t"><td colspan="2">TOTAL · '+P.length+' produtos</td><td class="n">'+n(T('total'))+'</td><td class="n">'+n(T('aberto'))+'</td><td class="n">'+n(T('fechado'))+'</td><td class="n">'+n(T('guardado')+T('perdido'))+'</td><td></td></tr></tbody></table>'+
+    '<h3>Um a um</h3><table><thead><tr><th>Realizado em</th><th>Cód</th><th>Produto</th><th class="n">Qtd</th><th>Situação</th><th>Produção de</th><th>ELIGO nº</th><th>Como · quem</th></tr></thead><tbody>'+
+      D.map(x=>'<tr><td>'+esc(x.quando||x.dia||'—')+'</td><td>'+esc(x.cod||'—')+'</td><td><b>'+esc(x.produto)+'</b></td><td class="n"><b>'+n(x.qtd)+'</b></td><td>'+esc(LA_POS_SIT[x.sit][0])+'</td><td>'+esc(x.prod||'—')+'</td><td>'+esc(x.eligo||'—')+'</td><td>'+esc(x.origem)+(x.quem?(' · '+esc(x.quem)):'')+'</td></tr>').join('')+'</tbody></table>'+
+    '<div class="pe"><span>Não inclui o que foi liberado pela análise do dia ou à mão e apagado antes de o app guardar os apagados.</span><span>ProduLog · Monte Castelo</span></div></div></body></html>';
+  const w=window.open('', '_blank'); if(!w){ alert('O navegador bloqueou a janela. Permita pop-ups para este site e toque de novo.'); return; } w.document.open(); w.document.write(html); w.document.close();
+}
+Object.assign(window,{laPosAbrir, laPosSet, laPosCopiar, laPosImprimir});
 
 async function laLimparTudo(){
   if(!(window.adminMode||window.setorAtual==='admin')){ alert('Só o admin pode limpar.'); return; }
