@@ -5892,7 +5892,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='10/12/2026 · 75';
+  var VERSAO='10/12/2026 · 76';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -28362,7 +28362,8 @@ function _laRecPintar(){
   let h='<div style="background:#fff;border-radius:16px;max-width:780px;width:100%;max-height:94vh;display:flex;flex-direction:column;">'+
     '<div style="padding:16px 18px 12px;border-bottom:1px solid var(--border);"><div style="display:flex;align-items:center;gap:10px;"><b style="flex:1;font-size:17px;">🗂 Apagados e recuperação</b><button onclick="document.getElementById(\'la-rec\').remove()" style="border:0;background:none;font-size:22px;cursor:pointer;color:var(--text-secondary);" aria-label="Fechar">✕</button></div>'+
       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;"><b style="font-size:12.5px;">📅 Realizados</b><label style="font-size:12px;color:var(--text-secondary);">de <input type="date" value="'+_laRec.de+'" onchange="laRecSet(\'de\',this.value)" aria-label="Recuperar a partir de" style="'+cp+'"></label><label style="font-size:12px;color:var(--text-secondary);">até <input type="date" value="'+_laRec.ate+'" onchange="laRecSet(\'ate\',this.value)" aria-label="Recuperar até" style="'+cp+'"></label>'+
-        ((_laRec.de||_laRec.ate)?'<button onclick="laRecSet(\'limpar\')" style="border:1px solid var(--border);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">✕ todas as datas</button>':'')+'</div></div>'+
+        ((_laRec.de||_laRec.ate)?'<button onclick="laRecSet(\'limpar\')" style="border:1px solid var(--border);background:#fff;border-radius:99px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">✕ todas as datas</button>':'')+
+        '<button id="la-rec-xls" onclick="laRecExcel()" style="margin-left:auto;border:1.5px solid #16a34a;background:#fff;color:#166534;border-radius:10px;padding:9px 14px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;">📥 Baixar Excel ('+(P.length+G.length)+')</button></div></div>'+
     '<div style="flex:1;overflow-y:auto;padding:0 18px 16px;">';
   // A) reconstruído pelas solicitações
   h+=tit('🛟 Liberações aprovadas que não têm mais ajuste ('+P.length+')','São liberações feitas pela tela <b>Decidir</b> cujo ajuste foi apagado. A solicitação ficou guardada, então dá para saber <b>o que, quanto e quando</b>. Não aparece aqui o que foi liberado pela <b>análise do dia</b>, lançado à mão ou trazido do refazimento: disso só sobrou o lançamento no ELIGO.');
@@ -28385,6 +28386,41 @@ function _laRecPintar(){
   else h+='<div style="font-size:13px;color:var(--text-secondary);background:var(--bg-page);border-radius:10px;padding:12px;">Nada guardado'+((_laRec.de||_laRec.ate)?' nesse período':' ainda')+'.</div>';
   ov.innerHTML=h+'</div></div>';
 }
+/* planilha com uma ou mais abas no mesmo padrão: título, linha dos filtros, cabeçalho azul, linhas zebradas e total */
+async function _laXlsBaixar(arquivo, abas, botao){
+  const rot=botao?botao.textContent:''; if(botao){ botao.disabled=true; botao.textContent='Preparando…'; }
+  const volta=()=>{ if(botao){ botao.disabled=false; botao.textContent=rot; } };
+  try{ if(typeof XLSX==='undefined') await new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js'; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
+  catch(e){ volta(); alert('Não consegui carregar o gerador de Excel. Confira a internet e tente de novo.'); return; }
+  const wb=XLSX.utils.book_new(), borda={style:'thin',color:{rgb:'CBD5E1'}}, B={top:borda,bottom:borda,left:borda,right:borda};
+  abas.forEach(A=>{ const nc=A.cab.length, tot=A.totalCol!=null?A.linhas.reduce((t,l)=>t+(Number(l[A.totalCol])||0),0):null;
+    const aoa=[[A.titulo],[A.sub],[],A.cab].concat(A.linhas.length?A.linhas:[['(nada nesse período)']]).concat(tot!==null&&A.linhas.length?[A.cab.map((c,i)=>i===0?('TOTAL · '+A.linhas.length+' linha(s)'):(i===A.totalCol?tot:''))]:[]);
+    const ws=XLSX.utils.aoa_to_sheet(aoa), nL=aoa.length, temTot=tot!==null&&A.linhas.length, cel=(r,c)=>ws[XLSX.utils.encode_cell({r,c})];
+    ws['!cols']=A.larg.map(w=>({wch:w})); ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:nc-1}},{s:{r:1,c:0},e:{r:1,c:nc-1}}]; ws['!rows']=[{hpt:24},{hpt:16},{hpt:6},{hpt:22}];
+    if(A.linhas.length) ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:3,c:0},e:{r:nL-(temTot?2:1),c:nc-1}})};
+    if(cel(0,0)) cel(0,0).s={font:{bold:true,sz:14,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:A.cor||'1E3A8A'}},alignment:{vertical:'center'}};
+    if(cel(1,0)) cel(1,0).s={font:{sz:10,color:{rgb:'475569'}}};
+    for(let c=0;c<nc;c++){ const dir=(A.direita||[]).includes(c), h=cel(3,c); if(h) h.s={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1E3A8A'}},alignment:{horizontal:dir?'right':'left',vertical:'center',wrapText:true},border:B};
+      for(let r=4;r<nL-(temTot?1:0);r++){ const x=cel(r,c); if(!x) continue; if((A.texto||[]).includes(c)){ x.t='s'; x.v=String(x.v); } x.s={border:B, alignment:{horizontal:dir?'right':'left'}, font:{bold:(A.negrito||[]).includes(c), color:{rgb:'0F172A'}}, fill:{fgColor:{rgb:(r%2?'F8FAFC':'FFFFFF')}}}; }
+      if(temTot){ const t=cel(nL-1,c)||(ws[XLSX.utils.encode_cell({r:nL-1,c})]={t:'s',v:''}); t.s={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'0F172A'}},alignment:{horizontal:dir?'right':'left'}}; } }
+    XLSX.utils.book_append_sheet(wb, ws, A.nome); });
+  try{ XLSX.writeFile(wb, arquivo); }catch(e){ alert('Não consegui gerar o arquivo: '+((e&&e.message)||e)); }
+  volta();
+}
+/* Excel de "Apagados e recuperação": uma aba para cada lista da tela, com o mesmo filtro de datas */
+function laRecExcel(){
+  const P=_laRecPerdidas(), G=_laRecGuardados(); if(!P.length && !G.length){ alert('Nada para baixar'+((_laRec.de||_laRec.ate)?' nesse período.':'.')); return; }
+  const br=k=>k?(k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4)):'', per=(_laRec.de||_laRec.ate)?('Realizados '+(_laRec.de?('a partir de '+br(_laRec.de)):'')+(_laRec.de&&_laRec.ate?' ':'')+(_laRec.ate?('até '+br(_laRec.ate)):'')):'Todas as datas', sub=per+' · emitido em '+agora()+' por '+_demAutor();
+  _laXlsBaixar('apagados-e-recuperacao'+(_laRec.de?('-de-'+_laRec.de):'')+(_laRec.ate?('-ate-'+_laRec.ate):'')+((!_laRec.de&&!_laRec.ate)?('-'+laDataKey(laDataHoje())):'')+'.xlsx', [
+    {nome:'Aprovadas sem ajuste', cor:'B45309', titulo:'Liberações aprovadas que não têm mais ajuste · Monte Castelo', sub:sub+' · lidas das solicitações (não inclui o que foi liberado pela análise do dia, à mão ou trazido do refazimento)',
+      cab:['Aprovado em','Cód','Produto','Liberado','Pediu','Aprovou'], larg:[18,8,40,10,18,18], texto:[1], direita:[3], negrito:[2,3], totalCol:3,
+      linhas:P.map(x=>[x.quando||'', String(x.cod||''), x.produto, x.qtd, x.pediu||'', x.aprovou||''])},
+    {nome:'Apagados guardados', cor:'475569', titulo:'Ajustes apagados que o app guardou · Monte Castelo', sub:sub,
+      cab:['Realizado em','Produção de','Cód','Produto','Qtd','ELIGO nº','Apagado em','Apagado por','Motivo'], larg:[14,13,8,40,9,13,18,16,18], texto:[2,5], direita:[4], negrito:[3,4], totalCol:4,
+      linhas:G.map(a=>[_laCfDiaDe(a)||'', a.data||'', String(a.cod||''), a.produto||'', parseInt(a.qtd)||0, a.eligoEntradaId||'', a.apagadoEm||'', a.apagadoPor||'', a.apagadoMotivo||''])}
+  ], document.getElementById('la-rec-xls'));
+}
+window.laRecExcel=laRecExcel;
 function laRecCopiar(){ const m={}; _laRecPerdidas().forEach(x=>{ if(x.cod) m[x.cod]=(m[x.cod]||0)+x.qtd; }); const txt=Object.keys(m).map(c=>c+' '+m[c]).join('\n'); if(!txt){ alert('Nada com código para copiar.'); return; } _copiarTexto(txt, Object.keys(m).length+' produto(s) copiado(s)'); }
 /* recria os ajustes perdidos a partir das solicitações. A entrada JÁ existe no ELIGO (foi lançada na aprovação),
    então nada é enviado agora: o app só volta a controlar a saída. */
