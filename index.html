@@ -365,6 +365,7 @@
      de 600px do tablet porque tem seletor mais específico. */
   body.mc-largura-total .app-frame,
   body:has(#s-mapa.active) .app-frame,
+  body:has(#s-pcp.active) .app-frame,
   body:has(#s-planta3d.active) .app-frame {
     max-width: 100% !important;
     width: 100% !important;
@@ -3599,6 +3600,14 @@
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
+      <button class="mc-sector-card" style="border-left:4px solid #0f766e;margin-bottom:10px;" onclick="pcpAbrir()">
+        <div class="mc-sector-icon" style="background:#ccfbf1;">⏱</div>
+        <div class="mc-sector-info">
+          <div class="mc-sector-title">PCP · Análise de produtos</div>
+          <div class="mc-sector-desc">Tempo por 100 pacotes, pessoas e máquinas de cada produto, com classificação por cor</div>
+        </div>
+        <span class="mc-sector-arrow">›</span>
+      </button>
       <button class="mc-sector-card" style="border-left:4px solid #f59e0b;margin-bottom:10px;" onclick="mapaAbrir()">
         <div class="mc-sector-icon" style="background:#fef3c7;">🗺</div>
         <div class="mc-sector-info">
@@ -5038,6 +5047,17 @@
     <div style="flex:1;min-height:0;padding:0;overflow:hidden;position:relative;" id="p3-content"></div>
   </div>
 
+  <!-- PCP · ANÁLISE DE PRODUTOS -->
+  <div class="screen" id="s-pcp">
+    <div class="mc-header">
+      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <div class="mc-brand"><div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div><div class="mc-brand-text"><div class="mc-brand-name">Monte Castelo</div><div class="mc-brand-sub">PCP</div></div></div>
+      <div class="mc-divider-v"></div>
+      <div class="mc-page-info"><div class="mc-page-title">⏱ Análise de produtos</div><div class="mc-page-sub">Tempo, pessoas e máquinas por produto</div></div>
+    </div>
+    <div data-rola style="flex:1;padding:14px;background:#e8edf4;overflow-y:auto;"><div id="pcp-content" style="max-width:1100px;margin:0 auto;"></div></div>
+  </div>
+
   <!-- MAPA RÁPIDO DAS CÂMARAS (2D, tablet) -->
   <div class="screen" id="s-mapa">
     <div class="mc-header">
@@ -5892,7 +5912,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='10/12/2026 · 77';
+  var VERSAO='11/12/2026 · 78';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6790,6 +6810,7 @@ function atualizarTela(){
   if(tela==='s-embop-home') renderEmbop();
   if(tela==='s-eqp') renderEqp();
   if(tela==='s-cts') renderCts();
+  if(tela==='s-pcp' && !document.getElementById('pcp-form') && document.activeElement?.type!=='search') renderPcp();
   if(tela==='s-mapa' && !_mapa.acao && !document.getElementById('mapa-res')?.innerHTML && document.activeElement?.id!=='mapa-busca') renderMapa();
   if(tela==='s-per'){ const a=document.activeElement; if(!(a && a.closest && a.closest('#per-content') && /INPUT|SELECT/.test(a.tagName))) renderPer(); }
   if(tela==='s-ckt' && !document.getElementById('ckt-modal')) renderCkt();
@@ -10439,6 +10460,208 @@ async function ctsCopiar(){
 }
 window.ctsCopiar=ctsCopiar; window.renderCts=renderCts;
 
+
+/* ══ PCP · ANÁLISE DE PRODUTOS (tempo, pessoas e máquinas) ══
+   A PCP registra medições por produto: quanto tempo levou para produzir uma quantidade, com quantas pessoas,
+   na mesa (manual) ou numa máquina, do produto inteiro ou de uma etapa, com fotos se quiser.
+   O app traz tudo para a mesma base (minutos por 100 pacotes) e classifica o produto por faixa de tempo, com cor.
+   Medições: coleção pcpMedicoes. Máquinas, etapas e faixas: configuracoes/pcp. */
+const PCP_BASE=100;
+const PCP_PADRAO={ etapas:['Modelagem','Recheio','Montagem','Fritura','Forno','Empanar','Resfriamento'],
+  faixas:[{id:'f1',nome:'Rápido',ate:40,cor:'#16a34a'},{id:'f2',nome:'Médio',ate:60,cor:'#eab308'},{id:'f3',nome:'Demorado',ate:80,cor:'#f97316'},{id:'f4',nome:'Muito demorado',ate:0,cor:'#dc2626'}], maquinas:[] };
+let _pcpMed=[], _pcpCfgDoc={}, _pcpOuvindo=false, _pcpPronto=false;
+let _pcp={aba:'produtos', prod:'', busca:'', filtro:'todos', ordem:'nome'}, _pcpForm=null, _pcpTick=null;
+const _pcpEsc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _pcpN=(v,c)=>(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:0, maximumFractionDigits:c==null?0:c});
+const _pcpDur=m=>{ m=Math.round(Number(m)||0); return m<60?(m+' min'):(Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')); };
+function _pcpCfg(){ const c=_pcpCfgDoc||{}; return {maquinas:Array.isArray(c.maquinas)?c.maquinas:[], etapas:Array.isArray(c.etapas)&&c.etapas.length?c.etapas:PCP_PADRAO.etapas, faixas:Array.isArray(c.faixas)&&c.faixas.length?c.faixas:PCP_PADRAO.faixas}; }
+async function _pcpCfgGravar(mud){ const c=_pcpCfg(), novo={maquinas:c.maquinas, etapas:c.etapas, faixas:c.faixas, ...mud}; _pcpCfgDoc=novo; renderPcp();
+  try{ await setDoc(doc(db,'configuracoes','pcp'), {...novo, atualizadoEm:agora(), por:_demAutor()}); }catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); } }
+function _pcpEscutar(){ if(_pcpOuvindo) return; _pcpOuvindo=true;
+  const red=()=>{ if(document.querySelector('.screen.active')?.id==='s-pcp' && !document.getElementById('pcp-form')) renderPcp(); };
+  onSnapshot(collection(db,'pcpMedicoes'), snap=>{ try{ _pcpMed=snap.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0)); _pcpPronto=true; red(); }catch(e){ console.error('pcpMedicoes', e); } }, e=>{ console.error('pcpMedicoes err', e); _pcpPronto=true; red(); });
+  onSnapshot(doc(db,'configuracoes','pcp'), snap=>{ try{ _pcpCfgDoc=snap.exists()?(snap.data()||{}):{}; red(); }catch(e){ console.error(e); } }, e=>console.error('cfg pcp', e)); }
+function pcpAbrir(){ _pcpEscutar(); _pcp={..._pcp, aba:'produtos', prod:''}; goTo('s-pcp'); renderPcp(); }
+function pcpSet(c, v){ _pcp[c]=v; if(c==='aba') _pcp.prod=''; renderPcp(c==='busca'); if(c==='prod'){ const e=document.querySelector('#s-pcp [data-rola]'); if(e) e.scrollTop=0; } }
+Object.assign(window,{pcpAbrir, pcpSet});
+const _pcpChave=n=>_normNome(n||'');
+function _pcpProdutos(){ let l=[]; try{ l=_carregTodosProdutos(); }catch(e){} const m=new Map(); l.forEach(p=>{ if(!m.has(_pcpChave(p.nome))) m.set(_pcpChave(p.nome), {cod:p.cod, nome:p.nome}); });
+  _pcpMed.forEach(x=>{ if(x.produto && !m.has(_pcpChave(x.produto))) m.set(_pcpChave(x.produto), {cod:x.cod||'', nome:x.produto}); }); return [...m.values()].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')); }
+/* uma medição na base comum: minutos para 100 pacotes, pessoa-minutos para 100 pacotes e pacotes por hora */
+function _pcpCalc(x){ const d=Number(x.durMin)||0, q=Number(x.qtd)||0, p=Math.max(1,Number(x.pessoas)||1); if(d<=0 || q<=0) return null; const m100=d/q*PCP_BASE; return {m100, pm100:m100*p, pph:q/(d/60), pessoas:p}; }
+const _pcpMedia=a=>a.length?a.reduce((t,v)=>t+v,0)/a.length:0;
+/* o retrato de um produto: média das medições do produto inteiro; se só houver etapas, a soma das médias de cada etapa */
+function _pcpResumo(nome){
+  const k=_pcpChave(nome), M=_pcpMed.filter(x=>_pcpChave(x.produto)===k).map(x=>({x, c:_pcpCalc(x)})).filter(o=>o.c), int=M.filter(o=>o.x.escopo!=='etapa'), eta=M.filter(o=>o.x.escopo==='etapa');
+  const etapas={}; eta.forEach(o=>{ const e=o.x.etapa||'(sem nome)'; (etapas[e]=etapas[e]||[]).push(o); });
+  const E=Object.keys(etapas).map(e=>{ const L=etapas[e]; return {etapa:e, n:L.length, m100:_pcpMedia(L.map(o=>o.c.m100)), pm100:_pcpMedia(L.map(o=>o.c.pm100)), pessoas:_pcpMedia(L.map(o=>o.c.pessoas)), maq:[...new Set(L.filter(o=>o.x.modo==='maquina'&&o.x.maquinaId).map(o=>o.x.maquinaId))], modo:L.some(o=>o.x.modo==='maquina')?'maquina':'mesa'}; });
+  let base='', m100=0, pm100=0, pessoas=0, min=0, max=0, n=0;
+  if(int.length){ base='inteiro'; const v=int.map(o=>o.c.m100); m100=_pcpMedia(v); pm100=_pcpMedia(int.map(o=>o.c.pm100)); pessoas=_pcpMedia(int.map(o=>o.c.pessoas)); min=Math.min(...v); max=Math.max(...v); n=int.length; }
+  else if(E.length){ base='etapas'; m100=E.reduce((t,e)=>t+e.m100,0); pm100=E.reduce((t,e)=>t+e.pm100,0); pessoas=Math.max(...E.map(e=>e.pessoas)); min=max=m100; n=eta.length; }
+  const modos=M.map(o=>o.x.modo||'mesa'), maq=[...new Set(M.filter(o=>o.x.modo==='maquina'&&o.x.maquinaId).map(o=>o.x.maquinaId))];
+  return {n:M.length, nBase:n, base, m100, pm100, pessoas, min, max, pph:m100>0?PCP_BASE/(m100/60):0, etapas:E, modo:!M.length?'':(modos.every(m=>m==='maquina')?'maquina':(modos.some(m=>m==='maquina')?'misto':'mesa')), maq, faixa:m100>0?_pcpFaixa(m100):null, ult:M.length?M[0].x.data:''}; }
+function _pcpFaixa(m){ const F=_pcpCfg().faixas.slice().sort((a,b)=>((a.ate||1e9)-(b.ate||1e9))); return F.find(f=>(f.ate||1e9)>=m)||F[F.length-1]; }
+const _pcpFaixaTxt=f=>{ const F=_pcpCfg().faixas.slice().sort((a,b)=>((a.ate||1e9)-(b.ate||1e9))), i=F.findIndex(x=>x.id===f.id), de=i>0?F[i-1].ate:0; return f.ate?((de?('de '+de+' a '):'até ')+f.ate+' min'):('acima de '+de+' min'); };
+const _pcpMaq=id=>_pcpCfg().maquinas.find(m=>m.id===id);
+const _pcpModoTxt=m=>m==='maquina'?'⚙️ Máquina':(m==='misto'?'✋⚙️ Mesa e máquina':(m==='mesa'?'✋ Mesa (manual)':''));
+
+function renderPcp(soLista){
+  const el=document.getElementById('pcp-content'); if(!el) return; const esc=_pcpEsc;
+  if(soLista){ const l=document.getElementById('pcp-lista'); if(l){ l.innerHTML=_pcpListaProdutos(); return; } }
+  const aba=(k,r)=>'<button onclick="pcpSet(\'aba\',\''+k+'\')" style="flex:1;padding:11px 6px;border-radius:10px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer;white-space:nowrap;background:'+(_pcp.aba===k?'#0f172a':'transparent')+';color:'+(_pcp.aba===k?'#fff':'#475569')+';">'+r+'</button>';
+  let h='<div style="display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:5px;overflow-x:auto;">'+aba('produtos','📦 Produtos')+aba('class','🎨 Classificação')+aba('maquinas','⚙️ Máquinas ('+_pcpCfg().maquinas.length+')')+aba('cfg','🛠 Faixas e etapas')+'</div>';
+  if(!_pcpPronto){ el.innerHTML=h+'<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Carregando…</div>'; return; }
+  if(_pcp.aba==='class') h+=_pcpTelaClass(); else if(_pcp.aba==='maquinas') h+=_pcpTelaMaquinas(); else if(_pcp.aba==='cfg') h+=_pcpTelaCfg(); else if(_pcp.prod) h+=_pcpTelaProduto(_pcp.prod);
+  else { const P=_pcpProdutos(), R=P.map(p=>_pcpResumo(p.nome)), com=R.filter(r=>r.n).length;
+    const kpi=(v,r,cor)=>'<div style="flex:1;min-width:130px;background:#fff;border-radius:12px;padding:11px 14px;border-bottom:4px solid '+cor+';box-shadow:0 1px 3px rgba(15,23,42,.08);"><div style="font-size:22px;font-weight:900;color:'+cor+';line-height:1.1;">'+v+'</div><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-top:3px;">'+r+'</div></div>';
+    h+='<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);border-radius:16px;padding:16px 18px;margin-bottom:12px;color:#fff;"><div style="font-size:18px;font-weight:900;">Análise de produtos · tempo, pessoas e máquinas</div><div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;line-height:1.5;">Escolha um produto e registre uma medição: quanto foi produzido, em quanto tempo e com quantas pessoas. O app traz tudo para <b style="color:#fff;">minutos por '+PCP_BASE+' pacotes</b> e classifica pela faixa de tempo.</div></div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">'+kpi(com+'<span style="font-size:13px;color:#94a3b8;"> / '+P.length+'</span>','produtos já medidos','#1e3a8a')+kpi(_pcpMed.length,'medições registradas','#0f766e')+_pcpCfg().faixas.slice().sort((a,b)=>((a.ate||1e9)-(b.ate||1e9))).map(f=>kpi(R.filter(r=>r.faixa&&r.faixa.id===f.id).length, esc(f.nome), f.cor)).join('')+'</div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><input type="search" value="'+esc(_pcp.busca)+'" placeholder="🔍 Procurar produto (nome ou código)" oninput="pcpSet(\'busca\',this.value)" style="flex:2 1 260px;height:48px;padding:0 14px;border-radius:12px;border:2px solid #0f172a;font:inherit;font-size:15px;font-weight:600;box-sizing:border-box;">'+
+        '<select onchange="pcpSet(\'filtro\',this.value)" aria-label="Filtrar" style="flex:1 1 170px;height:48px;border-radius:12px;border:1px solid #cbd5e1;font:inherit;font-size:14px;padding:0 10px;">'+[['todos','Todos os produtos'],['com','Só os já medidos'],['sem','Só os sem medição']].concat(_pcpCfg().faixas.map(f=>['f:'+f.id,'Classe: '+f.nome])).map(o=>'<option value="'+o[0]+'"'+(_pcp.filtro===o[0]?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>'+
+        '<select onchange="pcpSet(\'ordem\',this.value)" aria-label="Ordenar" style="flex:1 1 170px;height:48px;border-radius:12px;border:1px solid #cbd5e1;font:inherit;font-size:14px;padding:0 10px;">'+[['nome','Ordem: nome'],['lento','Ordem: mais demorado'],['rapido','Ordem: mais rápido'],['pessoas','Ordem: mais pessoas']].map(o=>'<option value="'+o[0]+'"'+(_pcp.ordem===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+      '<div id="pcp-lista">'+_pcpListaProdutos()+'</div>'; }
+  el.innerHTML=h;
+}
+function _pcpListaProdutos(){ const esc=_pcpEsc, q=_normNome(_pcp.busca||'').trim();
+  let L=_pcpProdutos().map(p=>({p, r:_pcpResumo(p.nome)})).filter(o=>(!q || _normNome(o.p.nome+' '+o.p.cod).includes(q)) && (_pcp.filtro==='todos' || (_pcp.filtro==='com'&&o.r.n) || (_pcp.filtro==='sem'&&!o.r.n) || (_pcp.filtro.startsWith('f:')&&o.r.faixa&&('f:'+o.r.faixa.id)===_pcp.filtro)));
+  if(_pcp.ordem!=='nome') L.sort((a,b)=>(!a.r.n)-(!b.r.n) || (_pcp.ordem==='lento'?(b.r.m100-a.r.m100):(_pcp.ordem==='rapido'?(a.r.m100-b.r.m100):(b.r.pessoas-a.r.pessoas))));
+  if(!L.length) return _vazio('Nenhum produto com esses filtros.','');
+  return L.slice(0,400).map(o=>{ const r=o.r, f=r.faixa;
+    return '<button onclick="pcpSet(\'prod\',\''+escapeJsStr(o.p.nome)+'\')" style="display:flex;width:100%;align-items:center;gap:12px;text-align:left;font:inherit;cursor:pointer;background:#fff;border:1px solid #e2e8f0;border-left:6px solid '+(f?f.cor:'#cbd5e1')+';border-radius:12px;padding:11px 14px;margin-bottom:7px;">'+
+      '<span style="flex:1;min-width:0;"><b style="display:block;font-size:14.5px;">'+esc(o.p.nome)+' <span style="font-weight:500;font-size:11.5px;color:#94a3b8;">'+esc(o.p.cod)+'</span></b>'+
+        '<span style="display:block;font-size:12px;color:#64748b;margin-top:2px;">'+(r.n?((f?('<b style="color:'+f.cor+';">'+esc(f.nome)+'</b> · '):'')+_pcpModoTxt(r.modo)+' · '+_pcpN(r.pessoas,1)+' pessoa(s) em média · '+r.n+' medição(ões)'):'sem medição ainda')+'</span></span>'+
+      (r.n&&r.m100?('<span style="text-align:right;white-space:nowrap;"><b style="font-size:19px;color:'+(f?f.cor:'#0f172a')+';">'+_pcpDur(r.m100)+'</b><span style="display:block;font-size:10.5px;color:#94a3b8;">por '+PCP_BASE+' pacotes</span></span>'):'<span style="font-size:12px;font-weight:700;color:#b45309;white-space:nowrap;">medir ›</span>')+'</button>'; }).join(''); }
+function _pcpTelaProduto(nome){ const esc=_pcpEsc, r=_pcpResumo(nome), p=_pcpProdutos().find(x=>_pcpChave(x.nome)===_pcpChave(nome))||{nome, cod:''}, f=r.faixa, M=_pcpMed.filter(x=>_pcpChave(x.produto)===_pcpChave(nome));
+  const kpi=(v,rot,sub)=>'<div style="flex:1;min-width:140px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:11px 14px;"><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em;">'+rot+'</div><div style="font-size:21px;font-weight:900;margin-top:2px;">'+v+'</div>'+(sub?('<div style="font-size:11px;color:#94a3b8;margin-top:1px;">'+sub+'</div>'):'')+'</div>';
+  let h='<button onclick="pcpSet(\'prod\',\'\')" style="border:0;background:none;font:inherit;font-size:13.5px;font-weight:700;color:#1e3a8a;cursor:pointer;padding:0 0 10px;">‹ Todos os produtos</button>'+
+    '<div style="background:#fff;border:1px solid #e2e8f0;border-left:8px solid '+(f?f.cor:'#cbd5e1')+';border-radius:14px;padding:15px 17px;margin-bottom:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;"><div style="flex:1;min-width:220px;"><div style="font-size:19px;font-weight:900;">'+esc(p.nome)+' <span style="font-weight:500;font-size:13px;color:#94a3b8;">'+esc(p.cod)+'</span></div>'+
+      '<div style="font-size:13px;margin-top:4px;">'+(f?('<span style="display:inline-block;background:'+f.cor+';color:#fff;font-weight:800;font-size:12px;border-radius:99px;padding:3px 12px;">'+esc(f.nome)+' · '+_pcpFaixaTxt(f)+'</span> '):'<span style="color:#b45309;font-weight:700;">Ainda sem medição</span> ')+'<span style="color:#64748b;">'+_pcpModoTxt(r.modo)+'</span></div></div>'+
+      '<button onclick="pcpNova(\''+escapeJsStr(p.nome)+'\')" style="background:#f59e0b;color:#0f172a;border:0;border-radius:12px;padding:14px 20px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;">＋ Nova medição</button></div>';
+  if(r.n){ h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'+kpi(_pcpDur(r.m100),'Tempo por '+PCP_BASE+' pacotes',r.base==='etapas'?'soma das etapas medidas':(r.nBase>1?('de '+_pcpDur(r.min)+' a '+_pcpDur(r.max)+' · '+r.nBase+' medições'):'1 medição'))+kpi(_pcpN(r.pessoas,1),'Pessoas (média)',r.modo==='mesa'?'na mesa: mais gente rende mais':(r.modo==='maquina'?'equipe da máquina':''))+kpi(_pcpN(r.pph)+' <span style="font-size:12px;color:#94a3b8;">pct/h</span>','Rendimento','com a equipe medida')+kpi(_pcpDur(r.pm100),'Trabalho por '+PCP_BASE+' pct','tempo × pessoas (pessoa-minuto)')+'</div>';
+    if(r.maq.length) h+='<div style="font-size:13px;color:#334155;margin:0 2px 10px;">⚙️ Máquinas usadas: '+r.maq.map(id=>'<b>'+esc((_pcpMaq(id)||{}).nome||'(máquina removida)')+'</b>').join(', ')+'</div>';
+    if(r.etapas.length){ h+='<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:10px;"><table style="width:100%;border-collapse:collapse;min-width:520px;font-size:13px;"><thead><tr style="background:#f1f5f9;font-size:11px;color:#475569;"><th style="text-align:left;padding:8px 12px;">ETAPA</th><th style="text-align:left;padding:8px;">COMO</th><th style="text-align:right;padding:8px;">PESSOAS</th><th style="text-align:right;padding:8px;">TEMPO / '+PCP_BASE+' PCT</th><th style="text-align:right;padding:8px 12px;">MEDIÇÕES</th></tr></thead><tbody>'+
+      r.etapas.map(e=>'<tr style="border-top:1px solid #eef2f6;"><td style="padding:8px 12px;font-weight:700;">'+esc(e.etapa)+'</td><td style="padding:8px;color:#64748b;">'+(e.modo==='maquina'?('⚙️ '+esc(e.maq.map(id=>(_pcpMaq(id)||{}).nome||'máquina').join(', ')||'máquina')):'✋ mesa')+'</td><td style="padding:8px;text-align:right;">'+_pcpN(e.pessoas,1)+'</td><td style="padding:8px;text-align:right;font-weight:800;">'+_pcpDur(e.m100)+'</td><td style="padding:8px 12px;text-align:right;color:#64748b;">'+e.n+'</td></tr>').join('')+
+      '<tr style="background:#0f172a;color:#fff;"><td style="padding:9px 12px;font-weight:800;" colspan="3">Soma das etapas'+(r.base==='inteiro'?' (a classificação usa a medição do produto inteiro)':'')+'</td><td style="padding:9px 8px;text-align:right;font-weight:900;">'+_pcpDur(r.etapas.reduce((t,e)=>t+e.m100,0))+'</td><td></td></tr></tbody></table></div>'; } }
+  h+='<div style="font-size:12px;font-weight:800;color:#64748b;letter-spacing:.05em;margin:14px 2px 7px;">MEDIÇÕES ('+M.length+')</div>'+(M.length?M.map(x=>{ const c=_pcpCalc(x), mq=x.modo==='maquina'?_pcpMaq(x.maquinaId):null;
+    return '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:7px;"><div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:210px;"><b style="font-size:14px;">'+esc(x.data||'')+'</b> <span style="font-size:12px;color:#64748b;">'+esc(String(x.hora||'').slice(-5))+' · '+esc(x.por||'')+'</span>'+
+        '<div style="font-size:12.5px;color:#334155;margin-top:3px;">'+(x.escopo==='etapa'?('<span style="background:#e0e7ff;color:#3730a3;border-radius:99px;padding:1px 9px;font-weight:700;font-size:11.5px;">etapa: '+esc(x.etapa||'')+'</span> '):'<span style="background:#dcfce7;color:#166534;border-radius:99px;padding:1px 9px;font-weight:700;font-size:11.5px;">produto inteiro</span> ')+(x.modo==='maquina'?('⚙️ '+esc(mq?mq.nome:'máquina')):'✋ mesa')+' · <b>'+_pcpN(x.pessoas)+'</b> pessoa(s) · <b>'+_pcpN(x.qtd)+'</b> pacotes em <b>'+_pcpDur(x.durMin)+'</b>'+(x.inicio&&x.fim?(' ('+esc(x.inicio)+' às '+esc(x.fim)+')'):'')+'</div>'+
+        (x.obs?('<div style="font-size:12.5px;color:#475569;margin-top:4px;background:#f8fafc;border-radius:8px;padding:6px 9px;">📝 '+esc(x.obs)+'</div>'):'')+'</div>'+
+      '<div style="text-align:right;white-space:nowrap;"><b style="font-size:18px;">'+(c?_pcpDur(c.m100):'—')+'</b><div style="font-size:10.5px;color:#94a3b8;">por '+PCP_BASE+' pct'+(c?(' · '+_pcpN(c.pph)+' pct/h'):'')+'</div></div></div>'+
+      ((x.fotos||[]).length?('<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;">'+x.fotos.map((u,i)=>'<img src="'+u+'" alt="Foto '+(i+1)+' da medição" onclick="pcpFotoVer(\''+x.id+'\','+i+')" style="width:86px;height:86px;object-fit:cover;border-radius:9px;border:1px solid #cbd5e1;cursor:zoom-in;">').join('')+'</div>'):'')+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"><button onclick="pcpNova(\''+escapeJsStr(p.nome)+'\',\''+x.id+'\')" style="border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">✎ Editar</button><button onclick="pcpExcluir(\''+x.id+'\')" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:9px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;">🗑 Excluir</button></div></div>'; }).join(''):'<div style="background:#fff;border:1px dashed #cbd5e1;border-radius:12px;padding:22px;text-align:center;color:#64748b;font-size:13.5px;">Nenhuma medição deste produto ainda. Toque em <b>＋ Nova medição</b>.</div>');
+  return h; }
+function pcpFotoVer(id, i){ const x=_pcpMed.find(m=>m.id===id), u=x&&(x.fotos||[])[i]; if(!u) return; const ov=document.createElement('div'); ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:3400;display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out;'; ov.onclick=()=>ov.remove(); ov.innerHTML='<img src="'+u+'" alt="Foto da medição" style="max-width:100%;max-height:100%;border-radius:10px;">'; document.body.appendChild(ov); }
+async function pcpExcluir(id){ const x=_pcpMed.find(m=>m.id===id); if(!x || !confirm('Excluir a medição de '+(x.data||'')+' ('+_pcpN(x.qtd)+' pacotes em '+_pcpDur(x.durMin)+')?\n\nNão dá para voltar atrás.')) return; try{ await deleteDoc(doc(db,'pcpMedicoes',id)); _pcpMed=_pcpMed.filter(m=>m.id!==id); renderPcp(); }catch(e){ alert('Não consegui excluir: '+((e&&e.message)||e)); } }
+Object.assign(window,{pcpFotoVer, pcpExcluir});
+
+/* ── nova medição (ou editar) ── */
+const _pcpCronoKey='pcp_crono';
+function _pcpCrono(){ try{ return JSON.parse(localStorage.getItem(_pcpCronoKey)||'null'); }catch(e){ return null; } }
+function pcpNova(nome, id){
+  const p=_pcpProdutos().find(x=>_pcpChave(x.nome)===_pcpChave(nome))||{nome, cod:''}, x=id?_pcpMed.find(m=>m.id===id):null, ult=_pcpMed.find(m=>_pcpChave(m.produto)===_pcpChave(nome)), cr=_pcpCrono();
+  _pcpForm={id:x?x.id:'', produto:p.nome, cod:p.cod, escopo:x?(x.escopo||'inteiro'):'inteiro', etapa:x?(x.etapa||''):'', modo:x?(x.modo||'mesa'):(ult?ult.modo:'mesa'), maquinaId:x?(x.maquinaId||''):(ult&&ult.modo==='maquina'?ult.maquinaId:''), pessoas:x?(x.pessoas||1):(ult?ult.pessoas:2), qtd:x?x.qtd:'',
+    tempo:x?'digitar':((cr&&_pcpChave(cr.produto)===_pcpChave(p.nome))?'crono':'crono'), inicio:x?(x.inicio||''):'', fim:x?(x.fim||''):'', durMin:x?x.durMin:'', data:x?x.data:hoje(), obs:x?(x.obs||''):'', fotos:x?(x.fotos||[]).slice():[]};
+  document.getElementById('pcp-form')?.remove(); const ov=document.createElement('div'); ov.id='pcp-form'; ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:3300;display:flex;align-items:center;justify-content:center;padding:10px;'; document.body.appendChild(ov);
+  _pcpFormPintar(); clearInterval(_pcpTick); _pcpTick=setInterval(()=>{ if(!document.getElementById('pcp-form')){ clearInterval(_pcpTick); return; } _pcpCronoPintar(); }, 1000);
+}
+function pcpF(c, v){ const F=_pcpForm; if(!F) return; if(c==='pessoas') F.pessoas=Math.max(1,Math.min(99,(Number(F.pessoas)||1)+v)); else F[c]=v;
+  if(c==='maquinaId' && v){ const m=_pcpMaq(v); if(m && m.pessoas) F.pessoas=m.pessoas; }
+  if(['qtd','inicio','fim','durMin','obs','etapa','data'].includes(c)){ _pcpFormConta(); return; } _pcpFormPintar(); }
+function _pcpFormDur(){ const F=_pcpForm; if(F.tempo==='crono'){ const cr=_pcpCrono(); if(cr && cr.fimTs && _pcpChave(cr.produto)===_pcpChave(F.produto)) return (cr.fimTs-cr.iniTs)/60000; return 0; }
+  const t=s=>{ const m=String(s||'').match(/^(\d{1,2}):(\d{2})$/); return m?(+m[1]*60+ +m[2]):null; }, a=t(F.inicio), b=t(F.fim);
+  if(a!==null && b!==null){ let d=b-a; if(d<0) d+=1440; return d; } return Number(String(F.durMin||'').replace(',','.'))||0; }
+function _pcpFormConta(){ const el=document.getElementById('pcp-conta'); if(!el) return; const F=_pcpForm, d=_pcpFormDur(), q=Number(F.qtd)||0, c=_pcpCalc({durMin:d, qtd:q, pessoas:F.pessoas});
+  el.innerHTML=c?('<b style="font-size:20px;color:'+_pcpFaixa(c.m100).cor+';">'+_pcpDur(c.m100)+'</b> por '+PCP_BASE+' pacotes · '+_pcpN(c.pph)+' pacotes por hora · classe <b>'+_pcpEsc(_pcpFaixa(c.m100).nome)+'</b>'):'<span style="color:#94a3b8;">Informe a quantidade e o tempo para ver o resultado.</span>'; }
+function _pcpCronoPintar(){ const el=document.getElementById('pcp-crono'); if(!el || !_pcpForm) return; const cr=_pcpCrono(), meu=cr && _pcpChave(cr.produto)===_pcpChave(_pcpForm.produto), f=ms=>{ const s=Math.max(0,Math.floor(ms/1000)); return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
+  const bt=(fn,rot,cor)=>'<button onclick="'+fn+'" style="flex:1;min-height:54px;border:0;border-radius:12px;font:inherit;font-size:16px;font-weight:800;cursor:pointer;background:'+cor+';color:'+(cor==='#f59e0b'?'#0f172a':'#fff')+';">'+rot+'</button>', hm=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  if(cr && !meu){ el.innerHTML='<div style="font-size:13px;color:#b45309;font-weight:600;line-height:1.5;">Há um cronômetro aberto para <b>'+_pcpEsc(cr.produto)+'</b> (desde '+hm(cr.iniTs)+').</div><div style="display:flex;gap:8px;margin-top:8px;">'+bt('pcpCrono(\'zerar\')','Descartar e começar este','#64748b')+'</div>'; return; }
+  if(!cr){ el.innerHTML='<div style="font-size:34px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;color:#94a3b8;">00:00:00</div><div style="display:flex;gap:8px;margin-top:8px;">'+bt('pcpCrono(\'iniciar\')','▶ Iniciar','#16a34a')+'</div>'; return; }
+  if(!cr.fimTs){ el.innerHTML='<div style="font-size:34px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;color:#16a34a;">'+f(Date.now()-cr.iniTs)+'</div><div style="font-size:12px;text-align:center;color:#64748b;">começou às '+hm(cr.iniTs)+' · pode fechar esta janela, ele continua contando</div><div style="display:flex;gap:8px;margin-top:8px;">'+bt('pcpCrono(\'parar\')','■ Parar','#dc2626')+'</div>'; return; }
+  el.innerHTML='<div style="font-size:34px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums;">'+f(cr.fimTs-cr.iniTs)+'</div><div style="font-size:12px;text-align:center;color:#64748b;">das '+hm(cr.iniTs)+' às '+hm(cr.fimTs)+'</div><div style="display:flex;gap:8px;margin-top:8px;">'+bt('pcpCrono(\'continuar\')','▶ Continuar','#16a34a')+bt('pcpCrono(\'zerar\')','↺ Zerar','#64748b')+'</div>'; }
+function pcpCrono(a){ const F=_pcpForm; if(!F) return; let cr=_pcpCrono();
+  if(a==='iniciar') cr={produto:F.produto, iniTs:Date.now()}; else if(a==='parar' && cr) cr.fimTs=Date.now(); else if(a==='continuar' && cr){ cr.iniTs=Date.now()-(cr.fimTs-cr.iniTs); delete cr.fimTs; } else if(a==='zerar') cr=null;
+  try{ if(cr) localStorage.setItem(_pcpCronoKey, JSON.stringify(cr)); else localStorage.removeItem(_pcpCronoKey); }catch(e){} _pcpCronoPintar(); _pcpFormConta(); }
+function _pcpFormPintar(){ const ov=document.getElementById('pcp-form'), F=_pcpForm; if(!ov || !F) return; const esc=_pcpEsc, C=_pcpCfg();
+  const seg=(c,k,r)=>'<button onclick="pcpF(\''+c+'\',\''+k+'\')" style="flex:1;min-height:48px;border-radius:11px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;border:2px solid '+(F[c]===k?'#0f172a':'#cbd5e1')+';background:'+(F[c]===k?'#0f172a':'#fff')+';color:'+(F[c]===k?'#fff':'#334155')+';">'+r+'</button>';
+  const rt='display:block;font-size:12px;font-weight:800;color:#475569;letter-spacing:.03em;margin:14px 0 6px;', cp='width:100%;box-sizing:border-box;height:48px;padding:0 12px;border:1.5px solid #cbd5e1;border-radius:11px;font:inherit;font-size:16px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:560px;width:100%;max-height:96vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:16px 18px 12px;border-bottom:1px solid #e2e8f0;"><div style="font-size:12px;font-weight:700;color:#64748b;">'+(F.id?'EDITAR MEDIÇÃO':'NOVA MEDIÇÃO')+'</div><div style="font-size:18px;font-weight:900;">'+esc(F.produto)+'</div></div>'+
+    '<div style="flex:1;overflow-y:auto;padding:2px 18px 16px;">'+
+      '<label style="'+rt+'">O QUE VOCÊ ESTÁ MEDINDO</label><div style="display:flex;gap:8px;">'+seg('escopo','inteiro','Produto inteiro')+seg('escopo','etapa','Uma etapa')+'</div>'+
+      (F.escopo==='etapa'?('<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">'+C.etapas.map(e=>'<button onclick="pcpF(\'etapa\',\''+escapeJsStr(e)+'\');_pcpFormPintar()" style="border-radius:99px;padding:9px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1.5px solid '+(F.etapa===e?'#3730a3':'#cbd5e1')+';background:'+(F.etapa===e?'#3730a3':'#fff')+';color:'+(F.etapa===e?'#fff':'#334155')+';">'+esc(e)+'</button>').join('')+'<button onclick="pcpEtapaNova()" style="border-radius:99px;padding:9px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1.5px dashed #94a3b8;background:#fff;color:#475569;">＋ outra etapa</button></div>'):'')+
+      '<label style="'+rt+'">COMO É FEITO</label><div style="display:flex;gap:8px;">'+seg('modo','mesa','✋ Mesa (manual)')+seg('modo','maquina','⚙️ Máquina')+'</div>'+
+      (F.modo==='maquina'?('<div style="display:flex;gap:8px;margin-top:8px;"><select onchange="pcpF(\'maquinaId\',this.value)" aria-label="Máquina" style="'+cp+'flex:1;"><option value="">Escolha a máquina…</option>'+C.maquinas.map(m=>'<option value="'+m.id+'"'+(F.maquinaId===m.id?' selected':'')+'>'+esc(m.nome)+(m.pessoas?(' · '+m.pessoas+' pessoa(s)'):'')+'</option>').join('')+'</select><button onclick="pcpMaqNova(true)" style="flex:0 0 auto;border:1.5px dashed #94a3b8;background:#fff;border-radius:11px;padding:0 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;">＋ Cadastrar</button></div>'):'')+
+      '<label style="'+rt+'">QUANTAS PESSOAS TRABALHARAM</label><div style="display:flex;align-items:center;gap:10px;"><button onclick="pcpF(\'pessoas\',-1)" aria-label="Menos uma pessoa" style="width:56px;height:52px;border-radius:12px;border:2px solid #cbd5e1;background:#fff;font-size:24px;font-weight:800;cursor:pointer;">−</button><div style="flex:1;text-align:center;font-size:28px;font-weight:900;">'+F.pessoas+' <span style="font-size:14px;font-weight:600;color:#64748b;">pessoa'+(F.pessoas>1?'s':'')+'</span></div><button onclick="pcpF(\'pessoas\',1)" aria-label="Mais uma pessoa" style="width:56px;height:52px;border-radius:12px;border:2px solid #cbd5e1;background:#fff;font-size:24px;font-weight:800;cursor:pointer;">＋</button></div>'+
+      '<div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">'+(F.modo==='maquina'?'Conte só quem a máquina precisa para rodar este produto.':'Na mesa, o número de pessoas muda o rendimento: conte todas que estavam fazendo.')+'</div>'+
+      '<label for="pcp-qtd" style="'+rt+'">QUANTOS PACOTES FORAM PRODUZIDOS NESSE TEMPO</label><input id="pcp-qtd" type="number" inputmode="numeric" min="1" value="'+esc(F.qtd)+'" placeholder="ex.: 100" oninput="pcpF(\'qtd\',this.value)" style="'+cp+'font-size:22px;font-weight:800;text-align:center;height:56px;">'+
+      '<label style="'+rt+'">TEMPO</label><div style="display:flex;gap:8px;">'+seg('tempo','crono','⏱ Cronômetro')+seg('tempo','digitar','⌨ Digitar')+'</div>'+
+      (F.tempo==='crono'?'<div id="pcp-crono" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:13px;padding:12px;margin-top:8px;"></div>'
+        :('<div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;flex-wrap:wrap;"><label style="flex:1;min-width:110px;font-size:12px;color:#64748b;">Começou<input type="time" value="'+esc(F.inicio)+'" oninput="pcpF(\'inicio\',this.value)" style="'+cp+'"></label><label style="flex:1;min-width:110px;font-size:12px;color:#64748b;">Terminou<input type="time" value="'+esc(F.fim)+'" oninput="pcpF(\'fim\',this.value)" style="'+cp+'"></label><span style="padding-bottom:14px;color:#94a3b8;font-size:12px;">ou</span><label style="flex:1;min-width:110px;font-size:12px;color:#64748b;">Duração (min)<input type="number" inputmode="decimal" min="1" value="'+esc(F.inicio&&F.fim?'':F.durMin)+'" oninput="pcpF(\'durMin\',this.value)" style="'+cp+'"></label></div>'))+
+      '<div id="pcp-conta" style="background:#f1f5f9;border-radius:12px;padding:12px 14px;margin-top:12px;font-size:13px;line-height:1.5;"></div>'+
+      '<label for="pcp-obs" style="'+rt+'">OBSERVAÇÃO (opcional)</label><textarea id="pcp-obs" rows="2" placeholder="Ex.: massa mais mole, equipe nova, máquina parou 5 min…" oninput="pcpF(\'obs\',this.value)" style="'+cp+'height:auto;padding:10px 12px;font-size:14.5px;resize:vertical;">'+esc(F.obs)+'</textarea>'+
+      '<label style="'+rt+'">FOTOS DO PROCESSO (opcional · até 3)</label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">'+F.fotos.map((u,i)=>'<span style="position:relative;"><img src="'+u+'" alt="Foto '+(i+1)+'" style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;"><button onclick="pcpFotoTirar('+i+')" aria-label="Remover foto" style="position:absolute;top:-7px;right:-7px;width:26px;height:26px;border-radius:50%;border:0;background:#dc2626;color:#fff;font-weight:800;cursor:pointer;">✕</button></span>').join('')+
+        (F.fotos.length<3?'<label id="pcp-foto-bt" style="width:84px;height:84px;border-radius:10px;border:2px dashed #94a3b8;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;color:#475569;font-size:11.5px;font-weight:700;"><span style="font-size:24px;">📷</span>adicionar<input type="file" accept="image/*" onchange="pcpFotoPor(this)" style="display:none;"></label>':'')+'</div>'+
+      '<label for="pcp-data" style="'+rt+'">DATA DA MEDIÇÃO</label><input id="pcp-data" type="text" inputmode="numeric" value="'+esc(F.data)+'" placeholder="dd/mm/aaaa" oninput="pcpF(\'data\',this.value)" style="'+cp+'max-width:190px;">'+
+    '</div><div style="padding:12px 18px 16px;border-top:1px solid #e2e8f0;display:flex;gap:8px;"><button class="btn btn-secondary" style="flex:1;margin:0;" onclick="document.getElementById(\'pcp-form\').remove()">Cancelar</button><button class="btn btn-primary" id="pcp-ok" style="flex:2;margin:0;" onclick="pcpSalvar()">Salvar medição</button></div></div>';
+  _pcpCronoPintar(); _pcpFormConta(); }
+async function pcpFotoPor(inp){ const f=(inp.files||[])[0]; inp.value=''; if(!f || !_pcpForm) return; const b=document.getElementById('pcp-foto-bt'); if(b) b.innerHTML='<span style="font-size:11px;text-align:center;">preparando…</span>';
+  try{ const u=await _qualComprimir(f); if(u && _pcpForm.fotos.length<3) _pcpForm.fotos.push(u); }catch(e){ alert('Não consegui preparar a foto: '+((e&&e.message)||e)); } _pcpFormPintar(); }
+function pcpFotoTirar(i){ if(_pcpForm){ _pcpForm.fotos.splice(i,1); _pcpFormPintar(); } }
+function pcpEtapaNova(){ const n=(prompt('Nome da etapa:','')||'').trim(); if(!n) return; const C=_pcpCfg(); if(!C.etapas.some(e=>_normNome(e)===_normNome(n))) _pcpCfgGravar({etapas:C.etapas.concat(n)}); _pcpForm.etapa=C.etapas.find(e=>_normNome(e)===_normNome(n))||n; _pcpFormPintar(); }
+async function pcpSalvar(){ const F=_pcpForm; if(!F) return; const d=_pcpFormDur(), q=Math.round(Number(F.qtd)||0);
+  if(F.escopo==='etapa' && !F.etapa){ alert('Escolha qual etapa você mediu.'); return; }
+  if(F.modo==='maquina' && !F.maquinaId){ alert('Escolha a máquina (ou cadastre uma em “＋ Cadastrar”).'); return; }
+  if(q<=0){ alert('Informe quantos pacotes foram produzidos nesse tempo.'); return; }
+  if(d<=0){ alert(F.tempo==='crono'?'Use o cronômetro (Iniciar e depois Parar) ou troque para “Digitar”.':'Informe o horário de início e fim, ou a duração em minutos.'); return; }
+  if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(F.data||''))){ alert('A data precisa estar como dd/mm/aaaa.'); return; }
+  if(d>16*60 && !confirm('A duração deu '+_pcpDur(d)+'. Está certo?')) return;
+  const cr=_pcpCrono(), hm=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}), usouCr=F.tempo==='crono' && cr && cr.fimTs;
+  const reg={produto:F.produto, cod:String(F.cod||''), escopo:F.escopo, etapa:F.escopo==='etapa'?F.etapa:'', modo:F.modo, maquinaId:F.modo==='maquina'?F.maquinaId:'', pessoas:F.pessoas, qtd:q, durMin:Math.round(d*100)/100,
+    inicio:usouCr?hm(cr.iniTs):(F.inicio||''), fim:usouCr?hm(cr.fimTs):(F.fim||''), cronometro:!!usouCr, data:F.data, obs:String(F.obs||'').trim().slice(0,500), fotos:F.fotos.slice(0,3)};
+  const bt=document.getElementById('pcp-ok'); if(bt){ bt.disabled=true; bt.textContent='Salvando…'; }
+  try{ if(F.id) await updateDoc(doc(db,'pcpMedicoes',F.id), {...reg, editadoEm:agora(), editadoPor:_demAutor()}); else await addDoc(collection(db,'pcpMedicoes'), {...reg, hora:agora(), por:_demAutor(), ts:Date.now()}); }
+  catch(e){ if(bt){ bt.disabled=false; bt.textContent='Tentar de novo'; } alert('Não consegui salvar: '+((e&&e.message)||e)+(F.fotos.length?'\n\nSe o erro for de tamanho, tire uma das fotos e tente de novo.':'')); return; }
+  if(usouCr){ try{ localStorage.removeItem(_pcpCronoKey); }catch(e){} } clearInterval(_pcpTick); document.getElementById('pcp-form')?.remove(); _pcpForm=null; _pcp.prod=reg.produto; renderPcp(); }
+Object.assign(window,{pcpNova, pcpF, pcpCrono, pcpFotoPor, pcpFotoTirar, pcpEtapaNova, pcpSalvar, _pcpFormPintar});
+
+/* ── classificação: os produtos em colunas, por faixa de tempo ── */
+function _pcpTelaClass(){ const esc=_pcpEsc, F=_pcpCfg().faixas.slice().sort((a,b)=>((a.ate||1e9)-(b.ate||1e9))), R=_pcpProdutos().map(p=>({p, r:_pcpResumo(p.nome)})).filter(o=>o.r.n&&o.r.m100>0), sem=_pcpProdutos().length-R.length;
+  if(!R.length) return _vazio('Nenhum produto medido ainda.','A classificação aparece quando houver medições.');
+  return '<div style="font-size:12.5px;color:#475569;margin:0 2px 10px;line-height:1.5;">Cada produto cai na faixa do seu <b>tempo médio por '+PCP_BASE+' pacotes</b>. '+sem+' produto(s) ainda sem medição. As faixas e as cores você muda em <b>🛠 Faixas e etapas</b>.</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;align-items:start;">'+F.map(f=>{ const L=R.filter(o=>o.r.faixa.id===f.id).sort((a,b)=>a.r.m100-b.r.m100);
+      return '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;"><div style="background:'+f.cor+';color:#fff;padding:10px 14px;"><b style="font-size:15px;">'+esc(f.nome)+'</b> <span style="font-size:12px;opacity:.9;">· '+_pcpFaixaTxt(f)+'</span><div style="font-size:12px;opacity:.9;">'+L.length+' produto(s)</div></div>'+
+        (L.length?L.map(o=>'<button onclick="pcpSet(\'aba\',\'produtos\');pcpSet(\'prod\',\''+escapeJsStr(o.p.nome)+'\')" style="display:flex;width:100%;gap:8px;align-items:center;text-align:left;font:inherit;background:#fff;border:0;border-top:1px solid #eef2f6;padding:9px 14px;cursor:pointer;"><span style="flex:1;min-width:0;"><b style="font-size:13px;display:block;">'+esc(o.p.nome)+'</b><span style="font-size:11px;color:#64748b;">'+(o.r.modo==='maquina'?'⚙️':(o.r.modo==='misto'?'✋⚙️':'✋'))+' '+_pcpN(o.r.pessoas,1)+' pessoa(s) · '+o.r.n+' med.</span></span><b style="font-size:14px;color:'+f.cor+';white-space:nowrap;">'+_pcpDur(o.r.m100)+'</b></button>').join(''):'<div style="padding:14px;font-size:12.5px;color:#94a3b8;">nenhum produto nesta faixa</div>')+'</div>'; }).join('')+'</div>'; }
+/* ── máquinas ── */
+function _pcpTelaMaquinas(){ const esc=_pcpEsc, C=_pcpCfg();
+  return '<button onclick="pcpMaqNova()" style="width:100%;background:#f59e0b;color:#0f172a;border:0;border-radius:12px;padding:14px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:12px;">＋ Cadastrar máquina</button>'+
+    (C.maquinas.length?C.maquinas.map(m=>{ const usos=_pcpMed.filter(x=>x.modo==='maquina'&&x.maquinaId===m.id), prods=[...new Set(usos.map(x=>x.produto))];
+      return '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:13px;padding:13px 15px;margin-bottom:8px;"><div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:200px;"><b style="font-size:16px;">⚙️ '+esc(m.nome)+'</b><div style="font-size:12.5px;color:#475569;margin-top:3px;">'+(m.pessoas?('Precisa de <b>'+m.pessoas+'</b> pessoa(s) para rodar'):'Pessoas necessárias: não informado')+(m.obs?(' · '+esc(m.obs)):'')+'</div>'+
+        '<div style="font-size:12px;color:#64748b;margin-top:5px;">'+(prods.length?('Usada em '+prods.length+' produto(s): '+prods.slice(0,8).map(n=>{ const u=usos.filter(x=>x.produto===n).map(_pcpCalc).filter(Boolean); return esc(n)+(u.length?(' ('+_pcpDur(_pcpMedia(u.map(c=>c.m100)))+'/'+PCP_BASE+')'):''); }).join(' · ')+(prods.length>8?'…':'')):'Ainda sem medição com esta máquina')+'</div></div>'+
+        '<div style="display:flex;gap:6px;"><button onclick="pcpMaqEditar(\''+m.id+'\')" style="border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;">✎ Editar</button><button onclick="pcpMaqExcluir(\''+m.id+'\')" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:9px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;">🗑</button></div></div></div>'; }).join('')
+      :_vazio('Nenhuma máquina cadastrada.','Cadastre aqui ou na hora de registrar uma medição.')); }
+function pcpMaqNova(doForm){ const nome=(prompt('Nome da máquina:\n\n(Ex.: Modeladora de coxinha, Laminadora, Forno turbo 2)','')||'').trim(); if(!nome) return; const pp=prompt('Quantas pessoas ela precisa para rodar? (deixe vazio se varia por produto)','')||'', n=parseInt(pp)||0, C=_pcpCfg(), m={id:'m'+Date.now().toString(36), nome, pessoas:n>0?n:0, obs:''};
+  if(doForm && _pcpForm){ _pcpForm.maquinaId=m.id; if(m.pessoas) _pcpForm.pessoas=m.pessoas; } _pcpCfgGravar({maquinas:C.maquinas.concat(m)}); if(doForm) _pcpFormPintar(); }
+function pcpMaqEditar(id){ const C=_pcpCfg(), L=C.maquinas.map(m=>({...m})), m=L.find(x=>x.id===id); if(!m) return; const nome=prompt('Nome da máquina:', m.nome); if(nome===null) return; const pp=prompt('Quantas pessoas ela precisa para rodar? (vazio = varia por produto)', m.pessoas||''); if(pp===null) return; const obs=prompt('Observação (opcional):', m.obs||''); if(obs===null) return;
+  m.nome=nome.trim()||m.nome; m.pessoas=parseInt(pp)>0?parseInt(pp):0; m.obs=obs.trim(); _pcpCfgGravar({maquinas:L}); }
+function pcpMaqExcluir(id){ const C=_pcpCfg(), m=C.maquinas.find(x=>x.id===id); if(!m) return; const n=_pcpMed.filter(x=>x.maquinaId===id).length; if(!confirm('Excluir a máquina “'+m.nome+'”?'+(n?('\n\n'+n+' medição(ões) usam esta máquina. Elas continuam guardadas, mas aparecem como “máquina removida”.'):''))) return; _pcpCfgGravar({maquinas:C.maquinas.filter(x=>x.id!==id)}); }
+/* ── faixas de classificação e etapas ── */
+function _pcpTelaCfg(){ const esc=_pcpEsc, C=_pcpCfg(), F=C.faixas.slice().sort((a,b)=>((a.ate||1e9)-(b.ate||1e9))), cp='padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:15px;box-sizing:border-box;';
+  return '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:15px 17px;margin-bottom:12px;"><div style="font-size:15px;font-weight:800;">Faixas de tempo (por '+PCP_BASE+' pacotes)</div><div style="font-size:12.5px;color:#64748b;margin:3px 0 10px;line-height:1.5;">Cada faixa vale até o tempo indicado. A última, sem limite, pega tudo o que passar disso.</div>'+
+    F.map(f=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid #eef2f6;"><input type="color" value="'+f.cor+'" onchange="pcpFaixa(\''+f.id+'\',\'cor\',this.value)" aria-label="Cor da faixa '+esc(f.nome)+'" style="width:46px;height:42px;padding:2px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;"><input type="text" value="'+esc(f.nome)+'" onchange="pcpFaixa(\''+f.id+'\',\'nome\',this.value)" aria-label="Nome da faixa" style="'+cp+'flex:1 1 160px;min-width:130px;">'+
+      '<span style="font-size:13px;color:#64748b;">até</span><input type="number" min="0" value="'+(f.ate||'')+'" placeholder="sem limite" onchange="pcpFaixa(\''+f.id+'\',\'ate\',this.value)" aria-label="Até quantos minutos" style="'+cp+'width:118px;"><span style="font-size:13px;color:#64748b;">min</span>'+
+      '<button onclick="pcpFaixa(\''+f.id+'\',\'tirar\')" aria-label="Excluir faixa" style="width:40px;height:40px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:9px;cursor:pointer;"'+(F.length<=2?' disabled':'')+'>✕</button></div>').join('')+
+    '<button class="btn btn-secondary" style="width:100%;margin:10px 0 0;" onclick="pcpFaixa(\'\',\'nova\')">＋ Nova faixa</button></div>'+
+    '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:15px 17px;"><div style="font-size:15px;font-weight:800;">Etapas</div><div style="font-size:12.5px;color:#64748b;margin:3px 0 10px;">As etapas que aparecem para escolher quando a medição é de “uma etapa”.</div><div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+      C.etapas.map(e=>'<span style="display:inline-flex;align-items:center;gap:6px;background:#eef2ff;color:#3730a3;border-radius:99px;padding:7px 8px 7px 13px;font-size:13.5px;font-weight:700;">'+esc(e)+'<button onclick="pcpEtapaTirar(\''+escapeJsStr(e)+'\')" aria-label="Tirar a etapa '+esc(e)+'" style="width:24px;height:24px;border-radius:50%;border:0;background:#c7d2fe;color:#3730a3;font-weight:800;cursor:pointer;">✕</button></span>').join('')+
+      '<button onclick="pcpEtapaCfgNova()" style="border-radius:99px;padding:7px 13px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1.5px dashed #94a3b8;background:#fff;color:#475569;">＋ etapa</button></div></div>'; }
+function pcpFaixa(id, c, v){ const C=_pcpCfg(); let L=C.faixas.map(f=>({...f}));
+  if(c==='nova'){ const m=Math.max(0,...L.map(f=>f.ate||0)); L=L.map(f=>f.ate?f:{...f, ate:m+20}); L.push({id:'f'+Date.now().toString(36), nome:'Nova faixa', ate:0, cor:'#7c3aed'}); }
+  else if(c==='tirar'){ if(L.length<=2) return; L=L.filter(f=>f.id!==id); if(!L.some(f=>!f.ate)){ const u=L.slice().sort((a,b)=>b.ate-a.ate)[0]; u.ate=0; } }
+  else { const f=L.find(x=>x.id===id); if(!f) return; if(c==='ate'){ f.ate=Math.max(0,parseInt(v)||0); if(L.filter(x=>!x.ate).length>1){ alert('Só uma faixa pode ficar sem limite (a última). Coloque um tempo nesta.'); renderPcp(); return; } } else if(c==='nome'){ if(!String(v).trim()){ renderPcp(); return; } f.nome=String(v).trim(); } else f.cor=v; }
+  _pcpCfgGravar({faixas:L}); }
+function pcpEtapaTirar(e){ const C=_pcpCfg(); if(C.etapas.length<=1) return; _pcpCfgGravar({etapas:C.etapas.filter(x=>x!==e)}); }
+function pcpEtapaCfgNova(){ const n=(prompt('Nome da etapa:','')||'').trim(); if(!n) return; const C=_pcpCfg(); if(C.etapas.some(e=>_normNome(e)===_normNome(n))) return; _pcpCfgGravar({etapas:C.etapas.concat(n)}); }
+Object.assign(window,{pcpMaqNova, pcpMaqEditar, pcpMaqExcluir, pcpFaixa, pcpEtapaTirar, pcpEtapaCfgNova});
 
 /* ══ MAPA RÁPIDO DAS CÂMARAS (2D, para tablet no chão de fábrica) ══
    Versão simples da organização das câmaras: escolhe a câmara, procura o produto, e ele vira uma caixa (60 × 40 cm)
