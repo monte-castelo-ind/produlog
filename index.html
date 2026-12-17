@@ -5420,7 +5420,7 @@
   <!-- CARREGAMENTO: CONFERÊNCIA/BIPAGEM -->
   <div class="screen" id="s-carreg-conf">
     <div class="mc-header">
-      <button class="mc-header-back" onclick="voltar()">‹</button>
+      <button class="mc-header-back" onclick="cpVoltar()">‹</button>
       <div class="mc-brand"><div class="mc-brand-logo" onclick="irParaInicio()" title="Voltar ao início"></div><div class="mc-brand-text"><div class="mc-brand-name">Monte Castelo</div><div class="mc-brand-sub">Conferência</div></div></div>
       <div class="mc-divider-v"></div>
       <div class="mc-page-info"><div class="mc-page-title">📡 Bipagem</div><div class="mc-page-sub">Leitura de código de barras</div></div>
@@ -5912,7 +5912,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='11/12/2026 · 78';
+  var VERSAO='16/12/2026 · 79';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -25539,7 +25539,9 @@ function _carregSyncInput(){ const i=document.getElementById('carreg-bip'); if(i
 function _carregKeyHandler(e){
   const active=document.querySelector('.screen.active'); if(!active||active.id!=='s-carreg-conf') return;
   if(!_carregConf || _carregConf.status==='concluido') return;
-  if(_carregConf.pausado) return; // PAUSADO: nada é bipado
+  if(_carregConf.pausado && !_cpEh(_carregConf)) return; // PAUSADO: nada é bipado
+  if(_cpEh(_carregConf)){ const pa=_cpAtivo(); if(!pa || pa.status==='concluido') return; }   // por pedido: só bipa com um pedido aberto
+  if(document.getElementById('carreg-quem')) return;
   if(document.getElementById('carreg-modal')) return; // modal de EAN aberto
   if(document.getElementById('carreg-bloqueio')) return; // alerta de bloqueio aberto (exige clique no OK)
   if(e.target && e.target.id==='carreg-mult') return; // deixa digitar o multiplicador normalmente
@@ -25563,8 +25565,8 @@ function carregCodLancar(){
   const inp=document.getElementById('carreg-cod'); if(!inp) return;
   const v=String(inp.value||'').trim(); inp.value='';
   if(!v){ inp.focus(); return; }
-  const it=_carregConf&&_carregConf.itens.find(i=>_codEq(i.codigo, v));
-  if(!it){ _carregToast('⚠️ Código '+v+' não está neste carregamento!', '#ef4444'); setTimeout(()=>{ const c=document.getElementById('carreg-cod'); if(c) c.focus(); },60); return; }
+  const it=_carregConf&&_carregItens().find(i=>_codEq(i.codigo, v));
+  if(!it){ _carregToast('⚠️ Código '+v+' não está neste '+(_cpAtivo()?'pedido':'carregamento')+'!', '#ef4444'); setTimeout(()=>{ const c=document.getElementById('carreg-cod'); if(c) c.focus(); },60); return; }
   _carregRegistrar(it.codigo, it.nome, null); // usa o multiplicador atual, igual ao bipe
   setTimeout(()=>{ const c=document.getElementById('carreg-cod'); if(c) c.focus(); },60); // continua digitando sem mouse
 }
@@ -25577,8 +25579,435 @@ onSnapshot(collection(db,'carregamentos'), snap=>{
     const t=document.querySelector('.screen.active')?.id;
     if(t==='s-carreg') renderCarreg();
     _carregAtualizarBadge();
+    _cpSincronizar();
   }catch(e){ console.error('carreg snap',e); }
 });
+/* ═══════════ CARREGAMENTO POR PEDIDO (16/12/2026) ═══════════════════
+   Segunda modalidade, ao lado da compilada. O PDF de pedidos do ELIGO
+   (uma venda por página; pedido grande pode ocupar mais de uma) vira
+   uma lista de clientes. O operador abre um pedido por vez e bipa só
+   o que é daquele cliente; o carregamento só finaliza quando todos os
+   pedidos estiverem concluídos.
+   No banco: modo:'pedido' e pedidos:{ p421760:{...} } (um mapa, para
+   cada pedido ser gravado sozinho — dois aparelhos podem bipar pedidos
+   diferentes do mesmo carregamento). O campo itens continua existindo,
+   com a soma de todos os pedidos, porque estoque, vendas e relatórios
+   leem dali.
+   Produtos que não precisam ser bipados: configuracoes/carregSemBip.
+   Aparecem no pedido, apagados, e não seguram a conclusão. */
+let _carregPed=null;
+let _carregSB={codigos:[]};
+onSnapshot(doc(db,'configuracoes','carregSemBip'), snap=>{ try{
+  const d=snap.exists()?(snap.data()||{}):{};
+  _carregSB={codigos:Array.isArray(d.codigos)?d.codigos.map(String):[]};
+  const t=document.querySelector('.screen.active')?.id;
+  if(t==='s-carreg') renderCarreg();
+  if(t==='s-carreg-edit') renderCarregEdit();
+  if(t==='s-carreg-conf' && !document.getElementById('carreg-bloqueio') && !document.getElementById('carreg-modal')) _carregRenderMantendoScroll();
+  if(document.getElementById('cp-sb')) _cpSemBipLista();
+}catch(e){ console.error('carregSemBip', e); } });
+function _cpEh(c){ return !!(c && c.modo==='pedido'); }
+function _cpLista(c){ const m=(c&&c.pedidos)||{}; return Object.keys(m).map(k=>m[k]).filter(Boolean).sort((a,b)=>(a.ord||0)-(b.ord||0)); }
+function _cpAtivo(){ return (_carregConf && _cpEh(_carregConf) && _carregPed) ? ((_carregConf.pedidos||{})[_carregPed]||null) : null; }
+function _carregItens(){ const p=_cpAtivo(); return p ? (p.itens||(p.itens=[])) : ((_carregConf&&_carregConf.itens)||[]); }
+function _cpSemBip(cod){ return _carregSB.codigos.some(x=>_codEq(x,cod)); }
+/* dispensado da bipagem: enquanto o pedido está aberto vale a configuração
+   de agora; concluído, vale o que valia na hora em que foi concluído */
+function _cpDisp(p,it){ return (p && p.status==='concluido') ? it.semBip===true : _cpSemBip(it.codigo); }
+function _cpNomeCli(p){ return (p&&p.cliente) || ('Pedido '+((p&&p.num)||'')); }
+function _cpNum(p){
+  let sol=0,bip=0,n=0,ok=0,disp=0;
+  ((p&&p.itens)||[]).forEach(it=>{
+    if(_cpDisp(p,it)){ disp++; return; }
+    const s=parseInt(it.qtdSolicitada)||0, b=parseInt(it.qtdBipada)||0;
+    n++; sol+=s; bip+=b; if(b>=s) ok++;
+  });
+  return {sol,bip,n,ok,disp,falta:Math.max(sol-bip,0),pronto:ok>=n,
+          estado:(p&&p.status==='concluido')?'concluido':(bip>0?'andamento':'aberto')};
+}
+function _cpAgregar(c){
+  const mapa={}, ordem=[];
+  _cpLista(c).forEach(p=>(p.itens||[]).forEach(it=>{
+    let k=ordem.find(x=>_codEq(x,it.codigo));
+    if(!k){ k=String(it.codigo); ordem.push(k); mapa[k]={codigo:k, nome:it.nome||'', qtdSolicitada:0, qtdBipada:0}; }
+    mapa[k].qtdSolicitada+=parseInt(it.qtdSolicitada)||0;
+    mapa[k].qtdBipada+=parseInt(it.qtdBipada)||0;
+  }));
+  return ordem.map(k=>mapa[k]);
+}
+function _cpSincronizar(){
+  const c=_carregConf; if(!c || !_cpEh(c) || !c.firestoreId) return;
+  const s=carregamentos.find(x=>x.firestoreId===c.firestoreId); if(!s || !s.pedidos) return;
+  if(!c.pedidos) c.pedidos={};
+  let mudou=false;
+  Object.keys(s.pedidos).forEach(k=>{ if(k===_carregPed) return;
+    const b=JSON.stringify(s.pedidos[k]); if(JSON.stringify(c.pedidos[k]||null)!==b){ c.pedidos[k]=JSON.parse(b); mudou=true; } });
+  Object.keys(c.pedidos).forEach(k=>{ if(!s.pedidos[k] && k!==_carregPed){ delete c.pedidos[k]; mudou=true; } });
+  if(s.status==='concluido' && c.status!=='concluido'){ c.status=s.status; c.conferidoPor=s.conferidoPor; c.concluidoEm=s.concluidoEm; c.historico=s.historico; mudou=true; }
+  if(mudou){ c.itens=_cpAgregar(c);
+    if(document.querySelector('.screen.active')?.id==='s-carreg-conf' && !_carregPed && !document.getElementById('carreg-quem')) _carregRenderMantendoScroll(); }
+}
+
+/* ---------- leitura do PDF de pedidos ---------- */
+async function _cpLerPaginas(file){
+  const pdfjsLib=await _carregLoadPdfJs();
+  const buf=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+  const pags=[];
+  for(let i=1;i<=pdf.numPages;i++){
+    const page=await pdf.getPage(i);
+    const content=await page.getTextContent();
+    const rows={};
+    content.items.forEach(it=>{ if(!it.str||!it.str.trim())return; const y=Math.round(it.transform[5]); (rows[y]=rows[y]||[]).push({x:it.transform[4], s:it.str}); });
+    pags.push(Object.keys(rows).map(Number).sort((a,b)=>b-a).map(y=>rows[y].sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()));
+  }
+  return pags;
+}
+/* Cada página: cabeçalho da venda (número, cliente, endereço) e a tabela
+   de produtos. Página sem cabeçalho de cliente, ou com o mesmo número da
+   anterior, é continuação do pedido anterior. */
+function _cpParsePaginas(pags){
+  const peds=[], naoLidas=[]; let atual=null;
+  (pags||[]).forEach((linhas,ip)=>{
+    let num='', iCab=-1;
+    for(let i=0;i<linhas.length;i++){ const l=linhas[i];
+      if(/^Nome\/Raz[ãa]o Social/i.test(l)){ iCab=i; break; }
+      if(/^\d{4,9}$/.test(l)) num=l; }
+    let ini=0;
+    if(iCab>=0 && !(atual && num && atual.num===num)){
+      atual={num:num, cliente:'', fantasia:'', codCliente:'', cidade:'', endereco:'', entrega:'', itens:[], pagina:ip+1};
+      peds.push(atual);
+      for(let i=iCab;i<linhas.length;i++){ const l=linhas[i]; let m;
+        if(/^C[óo]digo\s+Descri/i.test(l) || /^DISCRIMINA/i.test(l)) break;
+        if((m=l.match(/^Nome\/Raz[ãa]o Social\s*(.*)$/i))){
+          let t=m[1].trim(); const mc=t.match(/\((\d+)\)\s*$/);
+          if(mc){ atual.codCliente=mc[1]; t=t.slice(0,mc.index).trim(); }
+          t=t.replace(/^\d{2}\.\d{3}\.\d{3}\s+/,'').replace(/\s+\d{11,14}$/,'').trim();
+          atual.cliente=t;
+        } else if((m=l.match(/^Nome fantasia\s*(.*?)(?:\s*CNPJ\/CPF.*)?$/i))){ const f=m[1].trim(); atual.fantasia=(f==='-'?'':f); }
+        else if((m=l.match(/^Endere[çc]o\s+(.*?)(?:\s+CEP\b.*)?$/i))){ atual.endereco=m[1].trim(); }
+        else if((m=l.match(/^Munic[íi]pio\/UF\s*(.*?)(?:\s*IE\/RG.*)?$/i))){ atual.cidade=m[1].trim(); }
+        if((m=l.match(/Data entrega\s+(\d{2}\/\d{2}\/\d{4})/i))) atual.entrega=m[1];
+      }
+    }
+    if(!atual) return;                       // página solta antes de qualquer pedido
+    const iTab=linhas.findIndex(l=>/^C[óo]digo\s+Descri/i.test(l));
+    if(iTab>=0) ini=iTab+1; else if(iCab>=0) ini=iCab+1;
+    let ant='';
+    for(let i=ini;i<linhas.length;i++){ const l=linhas[i];
+      if(/^CONDI[ÇC][ÕO]ES COMERCIAIS/i.test(l) || /^Total de mercadorias/i.test(l)) break;
+      if(!/R\$/.test(l)){ ant=l; continue; }
+      const it=_carregLinhaItem(l);
+      if(!it){ naoLidas.push({pagina:ip+1, linha:l}); ant=''; continue; }
+      const p=_carregAcharProduto(it.cod);
+      // descrição comprida vem em duas linhas, uma acima e outra abaixo da linha do código
+      let desc=it.nome || ant;
+      if(!it.nome && ant && (ant.split('(').length>ant.split(')').length) && linhas[i+1] && !/R\$/.test(linhas[i+1]) && linhas[i+1].length<40) desc=ant+' '+linhas[i+1];
+      const nome=(p&&p.nome) || desc || ('Produto '+it.cod);
+      const ja=atual.itens.find(x=>_codEq(x.codigo,it.cod));
+      if(ja) ja.qtdSolicitada+=it.qtd; else atual.itens.push({codigo:String(it.cod), nome:nome, qtdSolicitada:it.qtd, qtdBipada:0});
+      ant='';
+    }
+  });
+  return {pedidos:peds.filter(p=>p.itens.length), vazios:peds.filter(p=>!p.itens.length), naoLidas};
+}
+window._cpParsePaginas=_cpParsePaginas;
+async function cpImportarPDF(input){
+  const file=input.files&&input.files[0]; if(!file) return; input.value='';
+  const c=_carregEditando; if(!c) return;
+  try{
+    _carregToast('📄 Lendo os pedidos...', '#1e3a8a');
+    const r=_cpParsePaginas(await _cpLerPaginas(file));
+    if(!r.pedidos.length){ alert('Li o PDF mas não encontrei nenhum pedido no formato de venda do ELIGO (cliente em "Nome/Razão Social" e tabela Código · Descrição · Quant.).'); return; }
+    if(!c.pedidos) c.pedidos={};
+    let ord=_cpLista(c).reduce((m,p)=>Math.max(m,p.ord||0),0), novos=0, trocados=0, mantidos=[];
+    r.pedidos.forEach((p,i)=>{
+      const id=p.num?('p'+p.num):('x'+Date.now().toString(36)+i);
+      const ex=c.pedidos[id];
+      if(ex){
+        const temBip=(ex.itens||[]).some(it=>(parseInt(it.qtdBipada)||0)>0) || ex.status==='concluido';
+        if(temBip){ mantidos.push(_cpNomeCli(ex)); return; }
+        trocados++;
+      } else novos++;
+      c.pedidos[id]={id:id, num:p.num, cliente:p.cliente, fantasia:p.fantasia, codCliente:p.codCliente, cidade:p.cidade, endereco:p.endereco, entrega:p.entrega,
+        ord:ex?ex.ord:(++ord), status:'aberto', itens:p.itens, _novo:true};
+    });
+    if(!(c.nome||'').trim()) c.nome='Carregamento '+hoje();
+    const tot=r.pedidos.reduce((s,p)=>s+p.itens.reduce((a,i)=>a+i.qtdSolicitada,0),0);
+    let msg='✅ PDF lido: '+r.pedidos.length+' pedido(s), '+tot+' pacote(s).';
+    if(trocados) msg+='\n\n🔄 '+trocados+' pedido(s) que já estavam aqui foram substituídos pela versão deste PDF.';
+    if(mantidos.length) msg+='\n\n⚠️ '+mantidos.length+' pedido(s) já tinham bipagem e NÃO foram alterados:\n'+mantidos.slice(0,8).map(x=>'• '+x).join('\n');
+    if(r.naoLidas.length) msg+='\n\n⚠️ '+r.naoLidas.length+' linha(s) de produto que não consegui ler. Confira estes pedidos:\n'+r.naoLidas.slice(0,6).map(x=>'• pág. '+x.pagina+': '+x.linha.slice(0,60)).join('\n');
+    if(r.vazios.length) msg+='\n\n⚠️ '+r.vazios.length+' página(s) de pedido sem nenhum produto lido (pág. '+r.vazios.map(x=>x.pagina).join(', ')+').';
+    const semEan=_carregSemEan(_cpAgregar(c)).filter(i=>!_cpSemBip(i.codigo));
+    if(semEan.length) msg+='\n\n🏷️ '+semEan.length+' produto(s) sem código de barras cadastrado (o bip não vai reconhecer — veja a lista na tela).';
+    alert(msg);
+    renderCarregEdit();
+  }catch(e){ alert('Não consegui ler o PDF: '+((e&&e.message)||e)); }
+}
+window.cpImportarPDF=cpImportarPDF;
+
+/* ---------- montar (tela de edição) ---------- */
+function cpModo(m){
+  const c=_carregEditando; if(!c || c.firestoreId) return;
+  const tem=(c.itens||[]).length || Object.keys(c.pedidos||{}).length;
+  if(tem && !confirm('Trocar a modalidade apaga o que já foi adicionado aqui. Continuar?')) return;
+  c.itens=[]; c.pedidos={};
+  if(m==='pedido') c.modo='pedido'; else delete c.modo;
+  renderCarregEdit();
+}
+window.cpModo=cpModo;
+function _cpModoHtml(c){
+  const ped=_cpEh(c);
+  const b=(on,m,ic,t,s)=>'<button onclick="cpModo(\''+m+'\')" style="flex:1;min-width:0;text-align:left;padding:11px 12px;border-radius:11px;cursor:pointer;font-family:inherit;border:2px solid '+(on?'var(--mc-azul)':'var(--border-md,#d1d5db)')+';background:'+(on?'#eff6ff':'#fff')+';">'+
+    '<span style="display:block;font-size:14px;font-weight:800;color:'+(on?'var(--mc-azul)':'#334155')+';">'+ic+' '+t+'</span>'+
+    '<span style="display:block;font-size:11px;color:var(--text-secondary);margin-top:2px;line-height:1.35;">'+s+'</span></button>';
+  return '<div class="card" style="margin-bottom:12px;"><div class="card-label">Como vai ser a conferência</div><div style="display:flex;gap:8px;">'+
+    b(!ped,'compilado','📦','Compilado','Soma tudo e bipa o total de cada produto (como é hoje)')+
+    b(ped,'pedido','🧾','Por pedido','Bipa cliente por cliente, só o que está no pedido dele')+
+    '</div></div>';
+}
+function cpEditRemover(id){
+  const c=_carregEditando; if(!c||!c.pedidos||!c.pedidos[id]) return;
+  const p=c.pedidos[id], n=_cpNum(p);
+  if(!confirm('Tirar o pedido de '+_cpNomeCli(p)+' deste carregamento?'+((n.bip>0||p.status==='concluido')?'\n\n⚠️ Este pedido JÁ TEM BIPAGEM. Ela será perdida.':''))) return;
+  delete c.pedidos[id]; (c._removidos=c._removidos||[]).push(id); renderCarregEdit();
+}
+window.cpEditRemover=cpEditRemover;
+function _cpEditHtml(c, novo){
+  const lista=_cpLista(c), agg=_cpAgregar(c);
+  const tot=agg.reduce((s,i)=>s+i.qtdSolicitada,0);
+  let html=novo?_cpModoHtml(c):'<div style="font-size:12px;font-weight:700;color:var(--mc-azul);margin-bottom:8px;">🧾 Carregamento por pedido</div>';
+  html+='<div class="card"><div class="card-label">Nome do carregamento</div>'+
+    '<input type="text" value="'+(c.nome||'').replace(/"/g,'&quot;')+'" oninput="carregEditSetNome(this.value)" placeholder="Ex: CARREGAMENTO CAVALHADA" style="width:100%;font-size:15px;padding:10px;border-radius:8px;border:1px solid var(--border-md,#d1d5db);box-sizing:border-box;">'+
+    '<div class="card-label" style="margin-top:12px;">Pedidos</div>'+
+    '<label class="btn btn-primary" style="width:100%;text-align:center;cursor:pointer;display:block;">📄 Anexar PDF dos pedidos<input type="file" accept="application/pdf,.pdf" style="display:none" onchange="cpImportarPDF(this)"></label>'+
+    '<div style="font-size:11px;color:var(--text-secondary);margin-top:6px;line-height:1.4;">O PDF de vendas do ELIGO, com um pedido por página (pedido grande pode ter mais de uma). Dá para anexar mais de um PDF: os pedidos se somam.</div>'+
+    '</div>';
+  const semEan=_carregSemEan(agg).filter(i=>!_cpSemBip(i.codigo));
+  if(semEan.length){
+    html+='<div class="card" style="margin-top:12px;background:#fffbeb;border-left:4px solid #d97706;">'+
+      '<div style="font-size:13px;font-weight:800;color:#b45309;">🏷️ '+semEan.length+' produto(s) sem código de barras</div>'+
+      '<div style="font-size:12px;color:#78350f;margin-top:3px;">O bip não vai reconhecer estes. O conferente pode digitar o código do produto, ou cadastre o EAN:</div>'+
+      '<div style="font-size:12px;color:#78350f;margin-top:6px;max-height:120px;overflow:auto;">'+semEan.map(i=>'• <strong>'+i.codigo+'</strong> — '+i.nome).join('<br>')+'</div>'+
+      '<button class="btn btn-secondary" style="width:100%;margin-top:8px;font-size:13px;border-color:#d97706;color:#b45309;" onclick="goTo(\'s-eans\')">🏷️ Cadastrar códigos de barras</button></div>';
+  }
+  const disp=agg.filter(i=>_cpSemBip(i.codigo));
+  html+='<button onclick="cpSemBipAbrir()" style="display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:11px;padding:11px 14px;margin-top:12px;cursor:pointer;font-family:inherit;">'+
+    '<span style="display:block;font-size:13px;font-weight:800;color:#334155;">🚫 Produtos que não precisam ser bipados ('+_carregSB.codigos.length+')</span>'+
+    '<span style="display:block;font-size:11px;color:var(--text-secondary);margin-top:2px;">'+(disp.length?disp.length+' deles estão neste carregamento: '+disp.slice(0,4).map(i=>i.nome).join(', ')+(disp.length>4?'…':''):'Nenhum deles está neste carregamento.')+'</span></button>';
+  html+='<div class="card" style="margin-top:12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><div style="font-size:13px;font-weight:700;">Pedidos ('+lista.length+')</div><div style="font-size:13px;font-weight:700;color:var(--mc-azul);">'+agg.length+' produtos · '+tot+' pacotes</div></div>';
+  if(!lista.length) html+='<div style="color:var(--text-secondary);font-size:13px;">Nenhum pedido ainda. Anexe o PDF acima.</div>';
+  else html+=lista.map((p,i)=>{
+    const qt=(p.itens||[]).reduce((s,x)=>s+(parseInt(x.qtdSolicitada)||0),0), n=_cpNum(p);
+    return '<details style="border-bottom:1px solid var(--border);padding:8px 0;"><summary style="display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;">'+
+      '<span style="flex:0 0 26px;height:26px;border-radius:50%;background:#e2e8f0;color:#334155;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;">'+(i+1)+'</span>'+
+      '<span style="flex:1;min-width:0;"><span style="display:block;font-size:14px;font-weight:700;">'+_cpNomeCli(p)+(n.estado!=='aberto'?' <span style="font-size:10px;font-weight:700;color:'+(n.estado==='concluido'?'#16a34a':'#d97706')+';">'+(n.estado==='concluido'?'✅ concluído':'📡 em andamento')+'</span>':'')+'</span>'+
+      '<span style="display:block;font-size:11px;color:var(--text-secondary);">'+(p.fantasia?p.fantasia+' · ':'')+(p.num?'pedido '+p.num+' · ':'')+(p.cidade||'')+'</span></span>'+
+      '<span style="font-size:12px;font-weight:700;color:#334155;white-space:nowrap;">'+(p.itens||[]).length+' prod · '+qt+' pct</span>'+
+      '<button onclick="event.preventDefault();cpEditRemover(\''+escapeJsStr(p.id)+'\')" style="background:none;border:none;color:var(--mc-vermelho);font-size:18px;cursor:pointer;" title="Tirar este pedido">×</button></summary>'+
+      '<div style="padding:6px 0 2px 34px;">'+(p.itens||[]).map(it=>'<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:'+(_cpSemBip(it.codigo)?'#94a3b8':'#334155')+';"><span>'+it.codigo+' · '+it.nome+(_cpSemBip(it.codigo)?' <em>(não bipa)</em>':'')+'</span><strong>'+it.qtdSolicitada+'</strong></div>').join('')+'</div></details>';
+  }).join('');
+  html+='</div>';
+  html+='<button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="salvarCarreg()">💾 '+(novo?'Criar carregamento':'Salvar')+'</button>';
+  if(!novo) html+='<button class="btn btn-secondary" style="width:100%;margin-top:8px;border-color:#ef9a9a;color:#c62828;" onclick="excluirCarreg(\''+c.firestoreId+'\')">🗑 Excluir carregamento</button>';
+  return html;
+}
+async function _cpSalvar(){
+  const c=_carregEditando; if(!c) return;
+  if(!(c.nome||'').trim()){ alert('Dê um nome ao carregamento.'); return; }
+  const peds={};
+  Object.keys(c.pedidos||{}).forEach(k=>{ peds[k]=JSON.parse(JSON.stringify(c.pedidos[k])); });
+  if(!Object.keys(peds).length){ alert('Anexe o PDF com ao menos um pedido.'); return; }
+  // quem está bipando agora não pode perder o que fez: pedido que não foi mexido aqui fica como está no banco
+  if(c.firestoreId){ const srv=carregamentos.find(x=>x.firestoreId===c.firestoreId);
+    if(srv && srv.pedidos){ Object.keys(srv.pedidos).forEach(k=>{
+      if(peds[k] && !peds[k]._novo) peds[k]=JSON.parse(JSON.stringify(srv.pedidos[k]));
+      else if(!peds[k] && !(c._removidos||[]).includes(k)) peds[k]=JSON.parse(JSON.stringify(srv.pedidos[k])); }); } }
+  Object.keys(peds).forEach(k=>{ delete peds[k]._novo; });
+  const dados={ nome:c.nome.trim(), data:c.data||hoje(), status:c.status||'aberto', modo:'pedido', pedidos:peds, itens:_cpAgregar({pedidos:peds}), atualizadoEm:agora() };
+  try{
+    if(c.firestoreId){ await updateDoc(doc(db,'carregamentos',c.firestoreId),dados); }
+    else{ dados.criadoPor=_demAutor(); dados.criadoEm=hoje(); dados.timestamp=Date.now(); await setDoc(doc(collection(db,'carregamentos')),dados); }
+    goTo('s-carreg');
+  }catch(e){ alert('Erro: '+e.message); }
+}
+
+/* ---------- produtos que não precisam ser bipados ---------- */
+let _cpSbBusca='';
+function cpSemBipAbrir(){
+  let ov=document.getElementById('cp-sb'); if(ov) ov.remove();
+  _cpSbBusca='';
+  ov=document.createElement('div'); ov.id='cp-sb';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:16px;max-width:520px;width:100%;max-height:90vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:16px 18px 10px;border-bottom:1px solid var(--border);">'+
+      '<div style="font-size:17px;font-weight:800;">🚫 Produtos que não precisam ser bipados</div>'+
+      '<div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.4;">Vale para o carregamento <strong>por pedido</strong>. O produto continua aparecendo no pedido, apagado, e não segura a conclusão.</div>'+
+      '<input type="search" id="cp-sb-busca" oninput="cpSemBipFiltro(this.value)" placeholder="🔍 Buscar por nome ou código" style="width:100%;margin-top:10px;font-size:15px;padding:10px;border-radius:9px;border:1px solid var(--border-md,#d1d5db);box-sizing:border-box;"></div>'+
+    '<div id="cp-sb-lista" style="flex:1;overflow-y:auto;padding:8px 14px;"></div>'+
+    '<div style="padding:12px 18px 16px;border-top:1px solid var(--border);"><button class="btn btn-primary" style="width:100%;" onclick="document.getElementById(\'cp-sb\').remove()">Pronto</button></div></div>';
+  document.body.appendChild(ov);
+  _cpSemBipLista();
+}
+function cpSemBipFiltro(v){ _cpSbBusca=String(v||''); _cpSemBipLista(); }
+function _cpSemBipLista(){
+  const el=document.getElementById('cp-sb-lista'); if(!el) return;
+  const q=_normNome(_cpSbBusca||'');
+  const todos=_carregTodosProdutos().filter(p=>p.cod);
+  _carregSB.codigos.forEach(cd=>{ if(!todos.some(p=>_codEq(p.cod,cd))) todos.push({cod:cd, nome:'(produto fora do cadastro)'}); });
+  const lin=todos.filter(p=>!q || _normNome(p.nome).indexOf(q)>=0 || String(p.cod).indexOf(_cpSbBusca.trim())>=0)
+    .map(p=>({...p, on:_cpSemBip(p.cod)}))
+    .sort((a,b)=>(b.on-a.on) || ((parseInt(a.cod)||0)-(parseInt(b.cod)||0)) || String(a.nome).localeCompare(String(b.nome)));
+  const y=el.scrollTop;
+  el.innerHTML=(lin.length?lin.map(p=>'<button onclick="cpSemBipAlternar(\''+escapeJsStr(p.cod)+'\')" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 11px;margin-bottom:5px;border-radius:10px;cursor:pointer;font-family:inherit;border:1px solid '+(p.on?'#f59e0b':'var(--border)')+';background:'+(p.on?'#fffbeb':'#fff')+';">'+
+      '<span style="flex:0 0 24px;height:24px;border-radius:6px;border:2px solid '+(p.on?'#d97706':'#cbd5e1')+';background:'+(p.on?'#d97706':'#fff')+';color:#fff;font-size:15px;font-weight:900;display:flex;align-items:center;justify-content:center;">'+(p.on?'✓':'')+'</span>'+
+      '<span style="flex:1;min-width:0;"><span style="display:block;font-size:14px;font-weight:700;">'+p.nome+'</span><span style="display:block;font-size:11px;color:var(--text-secondary);">cód '+p.cod+(p.on?' · não precisa bipar':'')+'</span></span></button>').join('')
+    :'<div style="padding:24px;text-align:center;color:var(--text-secondary);font-size:13px;">Nenhum produto encontrado.</div>');
+  el.scrollTop=y;
+}
+async function cpSemBipAlternar(cod){
+  const on=_cpSemBip(cod);
+  const nova=on ? _carregSB.codigos.filter(x=>!_codEq(x,cod)) : _carregSB.codigos.concat([String(cod)]);
+  _carregSB={codigos:nova}; _cpSemBipLista();
+  try{ await setDoc(doc(db,'configuracoes','carregSemBip'),{codigos:nova, atualizadoEm:agora(), por:_demAutor()}); }
+  catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); }
+}
+window.cpSemBipAbrir=cpSemBipAbrir; window.cpSemBipFiltro=cpSemBipFiltro; window.cpSemBipAlternar=cpSemBipAlternar;
+
+/* ---------- conferência: lista de pedidos ---------- */
+function cpAbrir(id){
+  if(!_carregConf || !(_carregConf.pedidos||{})[id]) return;
+  _carregPed=id; _carregHist=[]; _carregUltimo=null; _carregLogAberto=null; _carregMult=1; _carregBuf='';
+  renderCarregConf();
+  const el=document.getElementById('carreg-conf-content'); if(el) el.scrollTop=0;
+  _carregFocus();
+}
+function cpVoltar(){
+  if(_carregPed && _cpEh(_carregConf)){ _carregPed=null; _carregUltimo=null; _cpSincronizar(); renderCarregConf(); const el=document.getElementById('carreg-conf-content'); if(el) el.scrollTop=0; return; }
+  voltar();
+}
+window.cpAbrir=cpAbrir; window.cpVoltar=cpVoltar;
+function _cpRenderLista(el){
+  const c=_carregConf, lista=_cpLista(c), conc=c.status==='concluido';
+  let sol=0,bip=0,feitos=0; const nums={};
+  lista.forEach(p=>{ const n=nums[p.id]=_cpNum(p); sol+=n.sol; bip+=n.bip; if(p.status==='concluido') feitos++; });
+  const pct=sol>0?Math.round(bip/sol*100):(feitos>=lista.length?100:0);
+  const todos=lista.length>0 && feitos>=lista.length;
+  const cor=todos?'#16a34a':(pct>=50?'#2563eb':'#d97706');
+  let html='<div class="card" style="margin-bottom:12px;position:sticky;top:0;z-index:5;border:none;background:linear-gradient(135deg,'+(todos?'#dcfce7,#bbf7d0':'#eff6ff,#dbeafe')+');">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"><div style="font-size:15px;font-weight:800;color:#0f172a;">'+(c.nome||'Carregamento')+'</div>'+
+    '<div style="font-size:11px;font-weight:700;color:#334155;white-space:nowrap;">🧾 por pedido</div></div>'+
+    '<div style="display:flex;align-items:baseline;gap:10px;"><div style="font-size:44px;font-weight:900;line-height:1;color:'+cor+';">'+feitos+'<span style="font-size:22px;">/'+lista.length+'</span></div>'+
+      '<div style="flex:1;"><div style="font-size:13px;color:#334155;font-weight:700;">pedidos concluídos · '+bip+' de '+sol+' pacotes</div>'+
+      (conc?'<div style="font-size:16px;font-weight:900;color:#16a34a;">✅ CARREGAMENTO CONCLUÍDO</div>':(todos?'<div style="font-size:18px;font-weight:900;color:#16a34a;">todos os pedidos prontos! 🎉</div>':'<div style="font-size:20px;font-weight:900;color:'+cor+';">'+(lista.length-feitos===1?'falta 1 pedido':'faltam '+(lista.length-feitos)+' pedidos')+'</div>'))+
+      '</div></div>'+
+    '<div style="height:18px;border-radius:9px;background:rgba(255,255,255,.6);overflow:hidden;margin-top:8px;box-shadow:inset 0 1px 3px rgba(0,0,0,.1);"><div style="height:100%;width:'+Math.min(pct,100)+'%;background:'+cor+';border-radius:9px;transition:width .4s ease;"></div></div>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#475569;font-weight:600;margin-top:7px;">'+
+      (c.iniciadoEm?'<span>▶️ Aberto: '+c.iniciadoEm+'</span>':'')+(c.concluidoEm?'<span>🏁 Fechado: '+c.concluidoEm+'</span>':'')+'</div></div>';
+  if(conc){
+    const agg=_cpAgregar(c), faltando=agg.filter(i=>i.qtdBipada<i.qtdSolicitada);
+    html+='<div class="card" style="margin-bottom:12px;background:rgba(22,163,74,.08);border-left:5px solid #16a34a;"><div style="font-size:18px;font-weight:900;color:#16a34a;">✅ Carregamento concluído</div>'+
+      '<div style="font-size:13px;color:#334155;margin-top:4px;font-weight:600;">'+lista.length+' pedido(s)'+(faltando.length?' · ⚠️ '+faltando.length+' produto(s) com falta':' · tudo certo! 🎉')+(c.conferidoPor?' · conferido por '+c.conferidoPor:'')+'</div></div>'+
+      '<button class="btn btn-primary" style="width:100%;margin-bottom:10px;background:var(--mc-azul);font-size:15px;font-weight:800;" onclick="carregReabrir()">🔓 Reabrir para conferir/editar</button>';
+  } else {
+    html+='<div style="font-size:13px;font-weight:700;color:#334155;margin:2px 2px 8px;">Toque no cliente para bipar o pedido dele:</div>';
+  }
+  const ordem=lista.slice().sort((a,b)=>((a.status==='concluido')-(b.status==='concluido')) || ((a.ord||0)-(b.ord||0)));
+  html+=ordem.map(p=>{ const n=nums[p.id], est=n.estado;
+    const cr=est==='concluido'?'#16a34a':(est==='andamento'?'#d97706':'#2563eb');
+    const pp=n.sol>0?Math.round(n.bip/n.sol*100):(est==='concluido'?100:0);
+    const faltou=est==='concluido' && n.bip<n.sol;
+    return '<button onclick="cpAbrir(\''+escapeJsStr(p.id)+'\')" class="cp-ped" data-ped="'+p.id+'" style="display:block;width:100%;text-align:left;background:'+(est==='concluido'?'rgba(22,163,74,.06)':'#fff')+';border:1px solid var(--border);border-left:6px solid '+cr+';border-radius:12px;padding:13px 14px;margin-bottom:8px;cursor:pointer;font-family:inherit;">'+
+      '<span style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">'+
+        '<span style="flex:1;min-width:0;"><span style="display:block;font-size:17px;font-weight:800;color:'+(est==='concluido'?'#15803d':'#0f172a')+';line-height:1.2;">'+(est==='concluido'?'✅ ':'')+_cpNomeCli(p)+'</span>'+
+        (p.fantasia?'<span style="display:block;font-size:13px;font-weight:600;color:#475569;margin-top:1px;">'+p.fantasia+'</span>':'')+
+        '<span style="display:block;font-size:11px;color:var(--text-secondary);margin-top:3px;">'+(p.num?'Pedido '+p.num+' · ':'')+(p.cidade||'')+(n.disp?' · 🚫 '+n.disp+' sem bip':'')+'</span></span>'+
+        '<span style="flex:0 0 auto;text-align:right;"><span style="display:block;font-size:19px;font-weight:900;color:'+cr+';white-space:nowrap;">'+n.bip+' / '+n.sol+'</span>'+
+        '<span style="display:block;font-size:10px;font-weight:700;color:'+(faltou?'#dc2626':cr)+';">'+(est==='concluido'?(faltou?'⚠️ com falta':'concluído'):(est==='andamento'?'📡 em andamento':n.n+' produto(s)'))+'</span></span>'+
+      '</span>'+
+      (est==='aberto'?'':'<span style="display:block;height:7px;border-radius:4px;background:rgba(0,0,0,.06);overflow:hidden;margin-top:8px;"><span style="display:block;height:100%;width:'+Math.min(pp,100)+'%;background:'+cr+';border-radius:4px;"></span></span>')+
+    '</button>';
+  }).join('');
+  html+=_carregHistHtml(c);
+  if(!conc){
+    html+='<div style="margin-top:12px;padding-bottom:14px;"><button class="btn btn-primary" style="width:100%;background:'+(todos?'var(--mc-verde)':'#94a3b8')+';font-size:16px;font-weight:800;" onclick="carregFinalizar()">✅ Finalizar carregamento</button>'+
+      (todos?'':'<div style="font-size:12px;color:var(--text-secondary);text-align:center;margin-top:6px;">Só finaliza quando todos os pedidos estiverem concluídos.</div>')+'</div>';
+  } else {
+    html+=((window.adminMode===true||window.setorAtual==='carregamento')?'<button class="btn btn-secondary" style="width:100%;margin-top:12px;" onclick="abrirCarregEdit(\''+c.firestoreId+'\')">✏️ Editar dados do carregamento</button>':'')+
+      '<button class="btn btn-secondary" style="width:100%;margin-top:8px;margin-bottom:14px;" onclick="goTo(\'s-carreg\')">← Voltar aos carregamentos</button>';
+  }
+  el.innerHTML=html;
+}
+
+/* ---------- conferência: dentro de um pedido ---------- */
+function _cpCabHtml(ped){
+  return '<div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:2px;">🧾 '+(ped.num?'Pedido '+ped.num+' · ':'')+((_carregConf&&_carregConf.nome)||'')+'</div>';
+}
+function _cpProntoHtml(ped){
+  return '<div class="card carreg-flash" style="margin-bottom:12px;background:linear-gradient(135deg,#16a34a,#22c55e);color:#fff;border:none;text-align:center;">'+
+    '<div style="font-size:44px;line-height:1;">✅</div>'+
+    '<div style="font-size:24px;font-weight:900;margin-top:4px;">PEDIDO COMPLETO</div>'+
+    '<div style="font-size:14px;font-weight:700;opacity:.95;margin-top:2px;">'+_cpNomeCli(ped)+'</div>'+
+    '<button onclick="cpConcluir()" style="width:100%;background:#fff;color:#15803d;border:none;font-size:19px;font-weight:900;padding:16px;border-radius:12px;cursor:pointer;margin-top:12px;font-family:inherit;">Concluir e ir para o próximo pedido ›</button></div>';
+}
+function _cpLinhaDisp(ped, it){
+  const sol=parseInt(it.qtdSolicitada)||0;
+  return '<div style="padding:10px;border-radius:10px;margin-bottom:6px;background:#f8fafc;border-left:5px dashed #cbd5e1;opacity:.75;">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'+
+      '<div style="flex:1;min-width:0;"><div style="font-size:15px;font-weight:700;color:#64748b;">'+it.nome+'</div>'+
+      '<div style="font-size:12px;color:#94a3b8;font-weight:700;font-family:monospace;">cód '+it.codigo+'</div></div>'+
+      '<div style="text-align:right;"><div style="font-size:18px;font-weight:900;color:#64748b;white-space:nowrap;">'+sol+' pct</div>'+
+      '<div style="font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border-radius:99px;padding:2px 8px;white-space:nowrap;">🚫 NÃO PRECISA BIPAR</div></div>'+
+    '</div></div>';
+}
+function _cpAcoesHtml(ped){
+  const n=_cpNum(ped);
+  return '<div style="display:flex;gap:8px;margin-top:12px;">'+
+      '<button class="btn btn-secondary" style="flex:1;" onclick="carregDesfazer()">↩️ Desfazer último</button>'+
+      '<button class="btn btn-secondary" style="flex:1;" onclick="cpVoltar()">← Voltar aos pedidos</button></div>'+
+    '<div style="margin-top:8px;padding-bottom:14px;">'+
+      '<button class="btn btn-primary" style="width:100%;background:'+(n.pronto?'var(--mc-verde)':'#d97706')+';font-size:16px;font-weight:800;" onclick="cpConcluir()">'+(n.pronto?'✅ Concluir pedido':'⚠️ Concluir pedido com falta ('+n.falta+' pct)')+'</button></div>';
+}
+function _cpConcluidoHtml(ped, corpo){
+  const n=_cpNum(ped), faltou=n.bip<n.sol;
+  return '<div class="card" style="margin-bottom:12px;background:rgba(22,163,74,.08);border-left:5px solid #16a34a;"><div style="font-size:18px;font-weight:900;color:#16a34a;">✅ Pedido concluído</div>'+
+    '<div style="font-size:13px;color:#334155;margin-top:4px;font-weight:600;">'+n.bip+' de '+n.sol+' pacotes bipados'+(faltou?' · ⚠️ faltaram '+(n.sol-n.bip):'')+(n.disp?' · 🚫 '+n.disp+' produto(s) sem bip':'')+
+    (ped.concluidoEm?'<br>'+ped.concluidoEm+(ped.concluidoPor?' · '+ped.concluidoPor:''):'')+'</div></div>'+
+    (_carregConf.status!=='concluido'?'<button class="btn btn-secondary" style="width:100%;margin-bottom:10px;" onclick="cpReabrir()">🔓 Reabrir este pedido</button>':'')+
+    corpo+'<button class="btn btn-secondary" style="width:100%;margin-top:12px;margin-bottom:14px;" onclick="cpVoltar()">← Voltar aos pedidos</button>';
+}
+function cpConcluir(){
+  const p=_cpAtivo(); if(!p || p.status==='concluido') return;
+  const faltando=(p.itens||[]).filter(it=>!_cpDisp(p,it) && (parseInt(it.qtdBipada)||0)<(parseInt(it.qtdSolicitada)||0));
+  if(faltando.length && !confirm('Concluir o pedido de '+_cpNomeCli(p)+' COM FALTA?\n\n'+faltando.slice(0,10).map(i=>'• '+i.nome+' ('+(i.qtdBipada||0)+'/'+i.qtdSolicitada+')').join('\n')+(faltando.length>10?'\n… e mais '+(faltando.length-10):'')+'\n\nA falta entra no aviso de faltas quando o carregamento for finalizado.')) return;
+  (p.itens||[]).forEach(it=>{ if(_cpSemBip(it.codigo)){ it.semBip=true; it.qtdBipada=parseInt(it.qtdSolicitada)||0; } else if('semBip' in it) delete it.semBip; });
+  p.status='concluido'; p.concluidoEm=agora(); p.concluidoPor=_demAutor();
+  _carregPersist();
+  const nome=_cpNomeCli(p);
+  _carregPed=null; _carregUltimo=null; _carregHist=[];
+  renderCarregConf();
+  const el=document.getElementById('carreg-conf-content'); if(el) el.scrollTop=0;
+  _carregToast('✅ Pedido de '+nome+' concluído', '#16a34a');
+}
+function cpReabrir(){
+  const p=_cpAtivo(); if(!p || _carregConf.status==='concluido') return;
+  if(!confirm('Reabrir o pedido de '+_cpNomeCli(p)+'?\n\nO que já foi bipado é mantido.')) return;
+  (p.itens||[]).forEach(it=>{ if(it.semBip===true){ delete it.semBip; it.qtdBipada=0; } });
+  p.status='andamento'; p.reabertoEm=agora(); delete p.concluidoEm; delete p.concluidoPor;
+  _carregHist=[]; _carregUltimo=null;
+  _carregPersist(); renderCarregConf(); _carregFocus();
+}
+window.cpConcluir=cpConcluir; window.cpReabrir=cpReabrir;
+/* faltas separadas por cliente, para o aviso de faltas */
+function _cpFaltasPorPedido(c){
+  const out=[];
+  _cpLista(c).forEach(p=>{ const f=(p.itens||[]).filter(it=>!_cpDisp(p,it) && (parseInt(it.qtdBipada)||0)<(parseInt(it.qtdSolicitada)||0));
+    if(f.length) out.push('🧾 '+_cpNomeCli(p)+(p.num?' (pedido '+p.num+')':'')+'\n'+f.map(i=>'   • '+i.nome+' — faltou '+((parseInt(i.qtdSolicitada)||0)-(parseInt(i.qtdBipada)||0))+' de '+i.qtdSolicitada).join('\n')); });
+  return out.length?('\n\nPor pedido:\n'+out.join('\n')):'';
+}
+
+
 onSnapshot(collection(db,'eansProdutos'), snap=>{ try{ eanMap={}; eansList=snap.docs.map(d=>{ const x=d.data(); eanMap[d.id]={codigo:x.codigo,nome:x.nome}; return {ean:d.id, codigo:x.codigo, nome:x.nome}; }); const t=document.querySelector('.screen.active')?.id; if(t==='s-eans') renderEans(); }catch(e){} });
 
 function _carregStatusInfo(s, pausado){
@@ -25661,7 +26090,8 @@ function renderCarreg(){
   // cobra os dias de pedidos por fora que ficaram sem lançamento
   if(typeof pfAvisoCarregHtml==='function') html+=pfAvisoCarregHtml();
   if(typeof pfAtualizarBadge==='function') setTimeout(pfAtualizarBadge,0);
-  if(podeGerenciar) html+='<button class="btn btn-primary" style="width:100%;margin-bottom:12px;" onclick="novoCarreg()">+ Novo carregamento</button>';
+  if(podeGerenciar) html+='<button class="btn btn-primary" style="width:100%;margin-bottom:8px;" onclick="novoCarreg()">+ Novo carregamento</button>'+
+    '<button onclick="cpSemBipAbrir()" style="display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:11px;padding:10px 14px;margin-bottom:12px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;color:#334155;">🚫 Produtos que não precisam ser bipados ('+_carregSB.codigos.length+') <span style="font-weight:500;color:var(--text-secondary);">· carregamento por pedido</span></button>';
   if(isAdmin){
     const arqv=_carregArquivaveis();
     if(arqv.length>=5){
@@ -25691,7 +26121,7 @@ function renderCarreg(){
     return '<div class="card" style="margin-bottom:10px;">'+
       '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'+
       '<div style="flex:1;min-width:0;"><div style="font-size:16px;font-weight:800;">'+(c.nome||'Carregamento')+'</div>'+
-      '<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">'+(c.data||'')+' · '+(c.itens||[]).length+' produtos · '+totSol+' pacotes</div>'+
+      '<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">'+(c.data||'')+' · '+(_cpEh(c)?'🧾 '+_cpLista(c).filter(p=>p.status==='concluido').length+'/'+_cpLista(c).length+' pedidos · ':'')+(c.itens||[]).length+' produtos · '+totSol+' pacotes</div>'+
       (c.iniciadoEm||c.concluidoEm?'<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">'+(c.iniciadoEm?'▶️ '+c.iniciadoEm:'')+(c.concluidoEm?' · 🏁 '+c.concluidoEm:'')+(c.conferidoPor?' · 👤 '+c.conferidoPor:'')+'</div>':'')+
       '</div>'+
       '<span style="font-size:10px;font-weight:700;color:'+si.cor+';background:'+si.bg+';border-radius:99px;padding:3px 9px;white-space:nowrap;">'+si.emoji+' '+si.label+'</span>'+
@@ -25850,7 +26280,8 @@ window.carregImportarPDF=carregImportarPDF;
 function renderCarregEdit(){
   const el=document.getElementById('carreg-edit-content'); if(!el||!_carregEditando) return;
   const c=_carregEditando; const novo=!c.firestoreId;
-  let html='<div class="card">';
+  if(_cpEh(c)){ el.innerHTML=_cpEditHtml(c, novo); return; }
+  let html=(novo?_cpModoHtml(c):'')+'<div class="card">';
   html+='<div class="card-label">Nome do carregamento</div>';
   html+='<input type="text" value="'+(c.nome||'').replace(/"/g,'&quot;')+'" oninput="carregEditSetNome(this.value)" placeholder="Ex: Carregamento Cliente X - 07/07" style="width:100%;font-size:15px;padding:10px;border-radius:8px;border:1px solid var(--border-md,#d1d5db);box-sizing:border-box;">';
   html+='<div class="card-label" style="margin-top:12px;">Adicionar produtos</div>';
@@ -25882,6 +26313,7 @@ function renderCarregEdit(){
 }
 async function salvarCarreg(){
   const c=_carregEditando; if(!c) return;
+  if(_cpEh(c)) return _cpSalvar();
   if(!(c.nome||'').trim()){ alert('Dê um nome ao carregamento.'); return; }
   if(!(c.itens||[]).length){ alert('Adicione ao menos um produto.'); return; }
   const dados={ nome:c.nome.trim(), data:c.data||hoje(), status:c.status||'aberto', itens:c.itens.map(i=>({codigo:String(i.codigo), nome:i.nome||'', qtdSolicitada:parseInt(i.qtdSolicitada)||0, qtdBipada:parseInt(i.qtdBipada)||0})), atualizadoEm:agora() };
@@ -25897,7 +26329,7 @@ window.salvarCarreg=salvarCarreg; window.excluirCarreg=excluirCarreg;
 // ---------- CONFERÊNCIA (bipagem) ----------
 async function iniciarConferencia(id){
   const c=carregamentos.find(x=>x.firestoreId===id); if(!c) return;
-  _carregConf=JSON.parse(JSON.stringify(c)); _carregHist=[]; _carregUltimo=null; _carregBusca=''; _carregMult=1;
+  _carregConf=JSON.parse(JSON.stringify(c)); _carregHist=[]; _carregUltimo=null; _carregBusca=''; _carregMult=1; _carregPed=null;
   if(_carregConf.status==='aberto'){ _carregConf.status='conferindo'; try{ await updateDoc(doc(db,'carregamentos',id),{status:'conferindo', iniciadoEm:agora()}); }catch(e){} }
   goTo('s-carreg-conf'); renderCarregConf(); _carregFocus();
 }
@@ -25933,7 +26365,7 @@ function carregBip(ean){
   const known=eanMap[ean];
   if(known){ _carregRegistrar(known.codigo, known.nome, ean); return; }
   // Não é EAN conhecido → tenta como CÓDIGO DO PRODUTO deste carregamento
-  const porCod=_carregConf.itens.find(i=>_codEq(i.codigo, ean));
+  const porCod=_carregItens().find(i=>_codEq(i.codigo, ean));
   if(porCod){ _carregRegistrar(porCod.codigo, porCod.nome, null); return; }
   // Desconhecido → pergunta qual produto é (aprende o EAN)
   _carregEanPendente=ean; _carregAbrirResolver(ean);
@@ -25949,8 +26381,12 @@ function _carregResetMult(){
   const inp=document.getElementById('carreg-mult'); if(inp) inp.value='';
 }
 function _carregRegistrar(codigo, nome, ean){
-  if(_carregConf&&_carregConf.pausado){ _carregToast('⏸ Carregamento PAUSADO — bipagem bloqueada', '#d97706'); return; }
-  const it=_carregConf.itens.find(i=>_codEq(i.codigo,codigo));
+  const pedA=_cpAtivo();
+  if(_carregConf&&_carregConf.pausado&&!pedA){ _carregToast('⏸ Carregamento PAUSADO — bipagem bloqueada', '#d97706'); return; }
+  if(_cpEh(_carregConf) && (!pedA || pedA.status==='concluido')) return;
+  const it=_carregItens().find(i=>_codEq(i.codigo,codigo));
+  // por pedido: produto configurado como "não precisa bipar" não conta e não bloqueia
+  if(pedA && it && _cpDisp(pedA,it)){ _carregResetMult(); _carregToast('🚫 '+it.nome+' não precisa ser bipado', '#b45309'); _carregFocus(); return; }
   // produto fora da lista: antes era só uma tarja e a pessoa seguia bipando
   if(!it){ _carregForaDaLista(nome||'Produto', codigo, ean); return; }
   const cur=parseInt(it.qtdBipada)||0, sol=parseInt(it.qtdSolicitada)||0;
@@ -25976,10 +26412,10 @@ function _carregForaDaLista(nome, codigo, ean){
   ov=document.createElement('div'); ov.id='carreg-bloqueio';
   ov.style.cssText='position:fixed;inset:0;background:rgba(124,45,18,.97);z-index:10001;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff;';
   ov.innerHTML='<div style="font-size:90px;line-height:1;margin-bottom:10px;">🚫</div>'+
-    '<div style="font-size:38px;font-weight:900;letter-spacing:1px;margin-bottom:8px;">NÃO É DESTA ROTA!</div>'+
+    '<div style="font-size:38px;font-weight:900;letter-spacing:1px;margin-bottom:8px;">'+(_cpAtivo()?'NÃO É DESTE PEDIDO!':'NÃO É DESTA ROTA!')+'</div>'+
     '<div style="font-size:26px;font-weight:800;margin-bottom:6px;max-width:90%;">'+nome+'</div>'+
     '<div style="font-size:18px;font-weight:600;opacity:.92;margin-bottom:4px;">'+(codigo?('cód '+codigo):'')+(ean?(' · '+ean):'')+'</div>'+
-    '<div style="font-size:17px;font-weight:600;opacity:.9;margin:14px 0 22px;max-width:90%;line-height:1.5;">Este produto não faz parte deste carregamento.<br>Separe ele e confira antes de continuar.</div>'+
+    '<div style="font-size:17px;font-weight:600;opacity:.9;margin:14px 0 22px;max-width:90%;line-height:1.5;">'+(_cpAtivo()?('Este produto não está no pedido de '+_cpNomeCli(_cpAtivo())+'.'):'Este produto não faz parte deste carregamento.')+'<br>Separe ele e confira antes de continuar.</div>'+
     '<button id="carreg-fora-ok" style="background:#fff;color:#7c2d12;border:none;font-size:24px;font-weight:900;padding:18px 50px;border-radius:14px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.3);">OK, ENTENDI</button>';
   document.body.appendChild(ov);
   try{ navigator.vibrate && navigator.vibrate([120,60,120]); }catch(e){}
@@ -25994,7 +26430,7 @@ function carregVerUltimos(){
   if(!_carregConf) return;
   // junta o log de todos os itens e ordena do mais recente
   const todos=[];
-  (_carregConf.itens||[]).forEach(it=>{
+  _carregItens().forEach(it=>{
     (it.log||[]).forEach(l=>todos.push({nome:it.nome, codigo:it.codigo, ...l}));
   });
   todos.sort((a,b)=>String(b.em||'').localeCompare(String(a.em||'')));
@@ -26042,11 +26478,20 @@ function _carregBloqueio(it, cur, sol, add){
   btn.onclick=()=>{ ov.remove(); _carregBuf=''; _carregSyncInput(); _carregFocus(); };
 }
 window._carregBloqueio=_carregBloqueio;
-function _carregPersist(){ if(_carregConf&&_carregConf.firestoreId){ updateDoc(doc(db,'carregamentos',_carregConf.firestoreId),{itens:_carregConf.itens, atualizadoEm:agora()}).catch(()=>{}); } }
+function _carregPersist(){
+  if(_carregConf && _cpEh(_carregConf)){
+    if(!_carregConf.firestoreId) return;
+    _carregConf.itens=_cpAgregar(_carregConf);
+    const up={itens:_carregConf.itens, atualizadoEm:agora()}, p=_cpAtivo();
+    if(p) up['pedidos.'+p.id]=JSON.parse(JSON.stringify(p));
+    updateDoc(doc(db,'carregamentos',_carregConf.firestoreId),up).catch(e=>{ console.error('carreg por pedido:',e); _carregToast('⚠️ Não salvou no banco. Confira a internet.', '#b91c1c'); });
+    return;
+  }
+  if(_carregConf&&_carregConf.firestoreId){ updateDoc(doc(db,'carregamentos',_carregConf.firestoreId),{itens:_carregConf.itens, atualizadoEm:agora()}).catch(()=>{}); } }
 function carregDesfazer(){
   if(!_carregHist.length){ return; }
   const last=_carregHist.pop();
-  const it=_carregConf.itens.find(i=>_codEq(i.codigo,last.codigo));
+  const it=_carregItens().find(i=>_codEq(i.codigo,last.codigo));
   if(it){
     it.qtdBipada=Math.max((parseInt(it.qtdBipada)||0)-last.qtd,0);
     if(Array.isArray(it.log)&&it.log.length) it.log.pop(); // remove o último log também
@@ -26057,7 +26502,7 @@ function carregDesfazer(){
 window.carregDesfazer=carregDesfazer;
 // somar/subtrair manual pela lista
 function carregAjustar(codigo, delta){
-  const it=_carregConf.itens.find(i=>_codEq(i.codigo,codigo)); if(!it)return;
+  const it=_carregItens().find(i=>_codEq(i.codigo,codigo)); if(!it)return;
   const atual=parseInt(it.qtdBipada)||0;
   const novo=Math.max(atual+delta,0);
   if(novo===atual) return;
@@ -26074,7 +26519,7 @@ function _carregAbrirResolver(ean){
   let ov=document.getElementById('carreg-modal'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='carreg-modal';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-  const opts=_carregConf.itens.map(i=>'<button onclick="carregResolverEan(\''+escapeJsStr(i.codigo)+'\')" style="display:block;width:100%;text-align:left;background:var(--bg-page);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin-bottom:6px;font-size:14px;font-weight:600;cursor:pointer;">'+i.nome+' <span style="color:var(--text-secondary);font-size:11px;">cód '+i.codigo+'</span></button>').join('');
+  const opts=_carregItens().filter(i=>!(_cpAtivo() && _cpDisp(_cpAtivo(),i))).map(i=>'<button onclick="carregResolverEan(\''+escapeJsStr(i.codigo)+'\')" style="display:block;width:100%;text-align:left;background:var(--bg-page);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin-bottom:6px;font-size:14px;font-weight:600;cursor:pointer;">'+i.nome+' <span style="color:var(--text-secondary);font-size:11px;">cód '+i.codigo+'</span></button>').join('');
   ov.innerHTML='<div style="background:var(--bg-primary);border-radius:16px;max-width:440px;width:100%;padding:18px;max-height:82vh;overflow:auto;">'+
     '<div style="font-size:16px;font-weight:800;margin-bottom:4px;">🏷️ Código não reconhecido</div>'+
     '<div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">EAN <strong>'+ean+'</strong>. Qual produto é este? (fica salvo para as próximas)</div>'+
@@ -26087,7 +26532,7 @@ async function carregResolverEan(codigo){
   const ov=document.getElementById('carreg-modal'); if(ov) ov.remove();
   const ean=_carregEanPendente; _carregEanPendente=null;
   if(!codigo){ _carregFocus(); return; }
-  const it=_carregConf.itens.find(i=>String(i.codigo)===String(codigo));
+  const it=_carregItens().find(i=>String(i.codigo)===String(codigo));
   const nome=it?it.nome:'';
   eanMap[ean]={codigo:String(codigo), nome};
   try{ await setDoc(doc(db,'eansProdutos',ean),{ean, codigo:String(codigo), nome, atualizadoEm:agora()},{merge:true}); }catch(e){}
@@ -26107,18 +26552,25 @@ function renderCarregConf(){
   const el=document.getElementById('carreg-conf-content'); if(!el||!_carregConf) return;
   _carregInjectStyles();
   const c=_carregConf;
-  const totSol=c.itens.reduce((s,i)=>s+(parseInt(i.qtdSolicitada)||0),0);
-  const totBip=c.itens.reduce((s,i)=>s+(parseInt(i.qtdBipada)||0),0);
+  // POR PEDIDO: sem pedido aberto, a tela é a lista de clientes
+  if(_cpEh(c) && !_cpAtivo()){ _carregPed=null; _cpRenderLista(el); return; }
+  const ped=_cpAtivo();
+  const itensT=_carregItens();
+  const itensC=ped ? itensT.filter(i=>!_cpDisp(ped,i)) : itensT;      // o que conta na bipagem
+  const totSol=itensC.reduce((s,i)=>s+(parseInt(i.qtdSolicitada)||0),0);
+  const totBip=itensC.reduce((s,i)=>s+(parseInt(i.qtdBipada)||0),0);
   const falta=Math.max(totSol-totBip,0);
-  const pct=totSol>0?Math.round(totBip/totSol*100):0;
-  const concluido=c.status==='concluido';
-  const completos=c.itens.filter(i=>(parseInt(i.qtdBipada)||0)>=(parseInt(i.qtdSolicitada)||0) && (parseInt(i.qtdSolicitada)||0)>0).length;
+  const pct=totSol>0?Math.round(totBip/totSol*100):(ped?100:0);
+  const concluido=c.status==='concluido' || !!(ped && ped.status==='concluido');
+  const completos=itensC.filter(i=>(parseInt(i.qtdBipada)||0)>=(parseInt(i.qtdSolicitada)||0) && (parseInt(i.qtdSolicitada)||0)>0).length;
+  const pedPronto=!!ped && !concluido && itensC.every(i=>(parseInt(i.qtdBipada)||0)>=(parseInt(i.qtdSolicitada)||0));
   const corBarra = pct>=100?'#16a34a':(pct>=50?'#2563eb':'#d97706');
   let html='';
   // ===== PAINEL DE PROGRESSO (grande, sinalizado) =====
   html+='<div class="card" style="margin-bottom:12px;position:sticky;top:0;z-index:5;border:none;background:linear-gradient(135deg,'+(pct>=100?'#dcfce7,#bbf7d0':'#eff6ff,#dbeafe')+');">'+
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div style="font-size:15px;font-weight:800;color:#0f172a;">'+(c.nome||'Carregamento')+'</div>'+
-    '<div style="font-size:11px;font-weight:700;color:#334155;">'+completos+'/'+c.itens.length+' produtos ok</div></div>'+
+    (ped?_cpCabHtml(ped):'')+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"><div style="font-size:'+(ped?'19':'15')+'px;font-weight:800;color:#0f172a;line-height:1.2;">'+(ped?_cpNomeCli(ped)+(ped.fantasia?'<span style="display:block;font-size:12px;font-weight:600;color:#475569;">'+ped.fantasia+'</span>':''):(c.nome||'Carregamento'))+'</div>'+
+    '<div style="font-size:11px;font-weight:700;color:#334155;white-space:nowrap;">'+completos+'/'+itensC.length+' produtos ok</div></div>'+
     '<div style="display:flex;align-items:baseline;gap:10px;"><div style="font-size:44px;font-weight:900;line-height:1;color:'+corBarra+';">'+pct+'%</div>'+
       '<div style="flex:1;"><div style="font-size:13px;color:#334155;font-weight:700;">'+totBip+' de '+totSol+' pacotes</div>'+
       (concluido?'<div style="font-size:16px;font-weight:900;color:#16a34a;">✅ CONCLUÍDO</div>':(falta>0?'<div style="font-size:20px;font-weight:900;color:'+corBarra+';">faltam '+falta+' 📦</div>':'<div style="font-size:18px;font-weight:900;color:#16a34a;">tudo bipado! 🎉</div>'))+
@@ -26132,7 +26584,7 @@ function renderCarregConf(){
     '</div>';
   if(!concluido){
     // ===== PAUSADO: bipagem travada + área para o escritório soltar o novo PDF =====
-    if(c.pausado){
+    if(c.pausado && !ped){
       html+='<div class="card" style="margin-bottom:12px;background:linear-gradient(135deg,#fef3c7,#fde68a);border:3px solid #d97706;text-align:center;">'+
         '<div style="font-size:44px;line-height:1;">⏸️</div>'+
         '<div style="font-size:26px;font-weight:900;color:#b45309;margin-top:4px;">CARREGAMENTO PAUSADO</div>'+
@@ -26154,7 +26606,7 @@ function renderCarregConf(){
       return;
     }
     // ===== CAMPO DE BIPAGEM (destaque) =====
-    html+='<div class="card" style="margin-bottom:12px;border:3px solid var(--mc-azul);background:#f0f7ff;">'+
+    html+= pedPronto ? _cpProntoHtml(ped) : '<div class="card" style="margin-bottom:12px;border:3px solid var(--mc-azul);background:#f0f7ff;">'+
       '<div style="display:flex;gap:8px;margin-bottom:8px;">'+
         '<button onclick="carregSetMode(\'auto\')" style="flex:1;padding:9px;border-radius:9px;border:2px solid '+(_carregBipMode==='auto'?'var(--mc-azul)':'#d1d5db')+';background:'+(_carregBipMode==='auto'?'var(--mc-azul)':'#fff')+';color:'+(_carregBipMode==='auto'?'#fff':'#334155')+';font-weight:800;font-size:12px;cursor:pointer;">📡 1 bipe = 1 pacote</button>'+
         '<button onclick="carregSetMode(\'qtd\')" style="flex:1;padding:9px;border-radius:9px;border:2px solid '+(_carregBipMode==='qtd'?'var(--mc-azul)':'#d1d5db')+';background:'+(_carregBipMode==='qtd'?'var(--mc-azul)':'#fff')+';color:'+(_carregBipMode==='qtd'?'#fff':'#334155')+';font-weight:800;font-size:12px;cursor:pointer;">🔢 bipar + digitar</button>'+
@@ -26194,9 +26646,10 @@ function renderCarregConf(){
     }
   }
   // ===== LISTA DE PRODUTOS =====
-  const itensOrd=c.itens.slice().sort((a,b)=>{ const ca=((a.qtdBipada||0)>=(a.qtdSolicitada||0))?1:0, cb=((b.qtdBipada||0)>=(b.qtdSolicitada||0))?1:0; return ca-cb || String(a.nome).localeCompare(String(b.nome)); });
-  html+='<div class="card"><div style="font-size:14px;font-weight:800;margin-bottom:10px;">📦 Produtos ('+completos+'/'+c.itens.length+' completos)</div>';
+  const itensOrd=itensT.slice().sort((a,b)=>{ const da=(ped&&_cpDisp(ped,a))?2:0, db_=(ped&&_cpDisp(ped,b))?2:0; const ca=da||(((a.qtdBipada||0)>=(a.qtdSolicitada||0))?1:0), cb=db_||(((b.qtdBipada||0)>=(b.qtdSolicitada||0))?1:0); return ca-cb || String(a.nome).localeCompare(String(b.nome)); });
+  html+='<div class="card"><div style="font-size:14px;font-weight:800;margin-bottom:10px;">📦 Produtos ('+completos+'/'+itensC.length+' completos'+(itensT.length>itensC.length?' · '+(itensT.length-itensC.length)+' sem bip':'')+')</div>';
   html+=itensOrd.map(it=>{
+    if(ped && _cpDisp(ped,it)) return _cpLinhaDisp(ped,it);
     const bip=parseInt(it.qtdBipada)||0, sol=parseInt(it.qtdSolicitada)||0;
     const pctI=sol>0?Math.round(bip/sol*100):0;
     const completo=bip>=sol && sol>0; const excedeu=bip>sol; const zero=bip===0;
@@ -26220,6 +26673,7 @@ function renderCarregConf(){
   html+='</div>';
   // ===== AÇÕES =====
   if(!concluido){
+    if(ped) html+=_cpAcoesHtml(ped); else {
     html+=_carregHistHtml(c);
     html+='<div style="display:flex;gap:8px;margin-top:12px;">'+
       '<button class="btn btn-secondary" style="flex:1;" onclick="carregDesfazer()">↩️ Desfazer último</button>'+
@@ -26227,7 +26681,9 @@ function renderCarregConf(){
       '</div>'+
       '<div style="display:flex;gap:8px;margin-top:8px;padding-bottom:14px;">'+
       '<button class="btn btn-primary" style="flex:1;background:var(--mc-verde);font-size:16px;font-weight:800;" onclick="carregFinalizar()">✅ Finalizar carregamento</button>'+
-      '</div>';
+      '</div>'; }
+  } else if(ped){
+    html=_cpConcluidoHtml(ped, html);
   } else {
     const faltando=c.itens.filter(i=>(parseInt(i.qtdBipada)||0)<(parseInt(i.qtdSolicitada)||0));
     html='<div class="card" style="margin-bottom:12px;background:rgba(22,163,74,.08);border-left:5px solid #16a34a;"><div style="font-size:18px;font-weight:900;color:#16a34a;">✅ Carregamento concluído</div><div style="font-size:13px;color:#334155;margin-top:4px;font-weight:600;">'+totBip+' de '+totSol+' pacotes conferidos'+(faltando.length?(' · ⚠️ '+faltando.length+' produto(s) incompletos'):' · tudo certo! 🎉')+'</div>'+
@@ -26256,6 +26712,11 @@ function _carregAvatarHtml(c, size){
 }
 function carregFinalizar(){
   if(!_carregConf) return;
+  if(_cpEh(_carregConf)){
+    const pend=_cpLista(_carregConf).filter(p=>p.status!=='concluido');
+    if(pend.length){ alert('Ainda '+(pend.length===1?'falta 1 pedido':'faltam '+pend.length+' pedidos')+' para concluir:\n\n'+pend.slice(0,12).map(p=>'• '+_cpNomeCli(p)).join('\n')+(pend.length>12?'\n… e mais '+(pend.length-12):'')+'\n\nO carregamento só finaliza com todos os pedidos concluídos.'); return; }
+    _carregConf.itens=_cpAgregar(_carregConf);
+  }
   const totSol=_carregConf.itens.reduce((s,i)=>s+(parseInt(i.qtdSolicitada)||0),0);
   const totBip=_carregConf.itens.reduce((s,i)=>s+(parseInt(i.qtdBipada)||0),0);
   const faltando=_carregConf.itens.filter(i=>(parseInt(i.qtdBipada)||0)<(parseInt(i.qtdSolicitada)||0));
@@ -26315,7 +26776,7 @@ async function _carregLancarFaltas(c, faltando, conferente){
   if(!demandaCategorias.some(x=>x.toLowerCase()===cat.toLowerCase())){ demandaCategorias.push(cat); setDoc(doc(db,'configuracoes','demandaCategorias'),{lista:demandaCategorias,atualizadoEm:agora()}).catch(()=>{}); }
   const linhas=faltando.map(i=>{ const sol=parseInt(i.qtdSolicitada)||0, bip=parseInt(i.qtdBipada)||0; return '• '+i.nome+' (cód '+i.codigo+') — faltou '+(sol-bip)+' de '+sol+' (conferido '+bip+')'; }).join('\n');
   const totalFalta=faltando.reduce((s,i)=>s+Math.max((parseInt(i.qtdSolicitada)||0)-(parseInt(i.qtdBipada)||0),0),0);
-  const desc='📦 Carregamento: '+(c.nome||'')+'\n📅 Data: '+hoje()+'\n👤 Conferido por: '+quem+'\n⚠️ '+faltando.length+' produto(s) · '+totalFalta+' pacote(s) faltando\n\n'+linhas;
+  const desc='📦 Carregamento: '+(c.nome||'')+'\n📅 Data: '+hoje()+'\n👤 Conferido por: '+quem+'\n⚠️ '+faltando.length+' produto(s) · '+totalFalta+' pacote(s) faltando\n\n'+linhas+(_cpEh(c)?_cpFaltasPorPedido(c):'');
   const existente=demandas.find(x=>x.origem==='carregamento' && x.carregamentoId===c.firestoreId);
   if(existente){
     await updateDoc(doc(db,'demandas',existente.firestoreId),{descricao:desc, status:'afazer', prioridade:'alta', atualizadoEm:agora()});
