@@ -1699,7 +1699,7 @@
         <div class="mc-page-sub" id="coz-date"></div>
       </div>
       <div class="mc-header-actions">
-        <button class="mc-act-btn-primary" onclick="goTo('s-recheio-data')">+ Lançar</button>
+        <button class="mc-act-btn-primary" onclick="cozRecheiosAbrir()">+ Lançar</button>
       </div>
     </div>
     <div style="flex:1;padding:18px 16px;background:var(--bg-page);overflow-y:auto;">
@@ -1736,7 +1736,7 @@
         <div class="mc-sector-icon" style="background:#dbeafe;">🥣</div>
         <div class="mc-sector-info">
           <div class="mc-sector-title">Recheios do dia</div>
-          <div class="mc-sector-desc">O que fazer e para quais produtos</div>
+          <div class="mc-sector-desc">O que fazer, para quais produtos, e lançar a produção</div>
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
@@ -1753,14 +1753,6 @@
           <div class="mc-sector-info">
             <div class="mc-sector-title">Painel de recheios</div>
             <div class="mc-sector-desc">O que descer hoje e amanhã · tempo real</div>
-          </div>
-          <span class="mc-sector-arrow">›</span>
-        </button>
-        <button class="mc-sector-card" onclick="goTo('s-recheio-data')">
-          <div class="mc-sector-icon green">🥄</div>
-          <div class="mc-sector-info">
-            <div class="mc-sector-title">Lançar recheio</div>
-            <div class="mc-sector-desc">Registrar produção</div>
           </div>
           <span class="mc-sector-arrow">›</span>
         </button>
@@ -5912,7 +5904,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='16/12/2026 · 79';
+  var VERSAO='17/12/2026 · 80';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6733,6 +6725,7 @@ onSnapshot(collection(db,'recheios'), snap=>{
     regRecheios=snap.docs.map(d=>({'firestoreId':d.id,...d.data()})).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));
     atualizarTela();
     if(document.querySelector('.screen.active')?.id==='s-rc-painel' && typeof renderRecheioPainel==='function') renderRecheioPainel();
+    if(document.querySelector('.screen.active')?.id==='s-coz-recheios' && typeof renderCozRecheios==='function') renderCozRecheios();
   }catch(e){ console.error('recheios snap:',e); }
 }, err=>{ console.error('recheios err:',err);     if(document.querySelector('.screen.active')?.id==='s-coz-recheios' && typeof renderCozRecheios==='function') renderCozRecheios();
   });
@@ -12755,10 +12748,68 @@ const ACX_EXTRAS=[
 const ACX_MENUS=/^s-adm-(hub|g-[\w-]+|cadastros)$/;       // telas que são só menu do admin
 const ACX_FORA=['s-adm-g-setores'];                        // entrar nos setores não é "tela a liberar"
 let _acxCfg={}, _acxCat=null, _acxSetor='', _acxBusca='';
+/* ABAS OCULTAS (17/12/2026): o admin esconde qualquer cartão da tela inicial de um setor.
+   Guarda no mesmo documento: { ocultas: { cozinha:['lancar-recheio', …] } }.
+   O setor deixa de ver o cartão; o admin continua vendo, apagado, com a etiqueta "oculta". */
+let _acxOc={};
+const ACX_TELAS_EXTRA={embalagem:['s-emb-home'], expedicao:['s-exp-home']};   // setores cuja 1ª tela é só a escolha do dia
+function _acxTelasDoSetor(setor){ return [DESTINOS[setor]].concat(ACX_TELAS_EXTRA[setor]||[]).filter(Boolean); }
+function _acxSetorDaTelaOc(telaId){ return Object.keys(DESTINOS).find(k=>k!=='admin' && _acxTelasDoSetor(k).includes(telaId))||''; }
+function _acxCartoesDaTela(telaId){
+  const tela=document.getElementById(telaId); if(!tela) return [];
+  const txt=el=>el?[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').replace(/\s+/g,' ').trim():'';
+  const usados={}, out=[];
+  tela.querySelectorAll('.mc-sector-card, .home-btn').forEach(b=>{
+    if(b.closest('.acx-bloco')) return;
+    const nome=txt(b.querySelector('.mc-sector-title, .hb-title')); if(!nome) return;
+    let slug=b.id?('id-'+_acxSlug(b.id)):_acxSlug(nome);   /* cartão com id (ex.: checklist, que muda de título) usa o id */ usados[slug]=(usados[slug]||0)+1; if(usados[slug]>1) slug+='-'+usados[slug];
+    let sec=''; const g=b.closest('.mc-sector-grid'); let a=g?g.previousElementSibling:null;
+    while(a && !a.classList.contains('mc-section-header')) a=a.previousElementSibling;
+    if(a) sec=a.textContent.replace(/\s+/g,' ').trim();
+    out.push({el:b, slug, nome, secao:sec, ic:((b.querySelector('.mc-sector-icon, .hb-icon')||{}).textContent||'•').trim(), desc:((b.querySelector('.mc-sector-desc, .hb-desc')||{}).textContent||'').trim()});
+  });
+  return out;
+}
+function _acxCartoesDoSetor(setor){ const v={}; return _acxTelasDoSetor(setor).flatMap(t=>_acxCartoesDaTela(t)).filter(c=>v[c.slug]?false:(v[c.slug]=true)); }
+function _acxAplicarOcultas(telaId){
+  const setor=_acxSetorDaTelaOc(telaId); if(!setor) return;
+  const tela=document.getElementById(telaId); if(!tela) return;
+  const lista=_acxOc[setor]||[], adm=window.adminMode===true;
+  _acxCartoesDaTela(telaId).forEach(c=>{
+    const oc=lista.includes(c.slug), b=c.el, tag=b.querySelector('.acx-oc-tag');
+    if(oc){
+      b.dataset.acxOculta='1';
+      if(adm){ b.style.display=''; b.style.opacity='.45'; b.style.outline='2px dashed #94a3b8';
+        if(!tag){ const t=document.createElement('span'); t.className='acx-oc-tag'; t.textContent='🚫 oculta para o setor'; t.style.cssText='display:block;font-size:10px;font-weight:800;color:#b91c1c;margin-top:2px;'; (b.querySelector('.mc-sector-info')||b).appendChild(t); } }
+      else b.style.display='none';
+    } else if(b.dataset.acxOculta){
+      delete b.dataset.acxOculta; b.style.display=''; b.style.opacity=''; b.style.outline=''; if(tag) tag.remove();
+    }
+  });
+  // seção que ficou sem nenhum cartão à vista: some o título também
+  tela.querySelectorAll('.mc-sector-grid').forEach(g=>{
+    const cards=[...g.querySelectorAll('.mc-sector-card, .home-btn')]; if(!cards.length) return;
+    const vazia=cards.every(b=>b.style.display==='none');
+    let a=g.previousElementSibling; if(!a || !a.classList.contains('mc-section-header')) return;
+    if(vazia){ a.dataset.acxOculta='1'; a.style.display='none'; g.style.display='none'; g.dataset.acxOculta='1'; }
+    else if(a.dataset.acxOculta){ delete a.dataset.acxOculta; a.style.display=''; delete g.dataset.acxOculta; g.style.display=''; }
+  });
+}
+async function acxOcultar(slug){
+  if(window.adminMode!==true) return;
+  const l=(_acxOc[_acxSetor]||[]).slice(), i=l.indexOf(slug);
+  if(i>=0) l.splice(i,1); else l.push(slug);
+  _acxOc={..._acxOc, [_acxSetor]:l};
+  renderAcx();
+  try{ await setDoc(doc(db,'configuracoes','acessosSetores'),{setores:_acxCfg, ocultas:_acxOc, atualizadoEm:agora(), por:_demAutor()}); }
+  catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); }
+}
+window.acxOcultar=acxOcultar;
 
 onSnapshot(doc(db,'configuracoes','acessosSetores'), snap=>{
   try{
     _acxCfg=(snap.exists() && snap.data().setores) ? snap.data().setores : {};
+    _acxOc=(snap.exists() && snap.data().ocultas) ? snap.data().ocultas : {};
     const t=document.querySelector('.screen.active')?.id||'';
     acxPintarSetor(t);
     if(t==='s-adm-acessos') renderAcx();
@@ -12804,6 +12855,7 @@ window.acxAbrir=acxAbrir;
 
 /* Bloco "Liberado para este setor", logo abaixo do cabeçalho da tela inicial do setor */
 function acxPintarSetor(telaId){
+  try{ _acxAplicarOcultas(telaId); }catch(e){ console.error('abas ocultas:', e); }
   const setor=_acxSetorDaTela(telaId); if(!setor) return;
   const tela=document.getElementById(telaId); if(!tela) return;
   let bloco=tela.querySelector(':scope > .acx-bloco');
@@ -12841,7 +12893,7 @@ async function acxAlternar(id){
   if(i>=0) l.splice(i,1); else l.push(id);
   _acxCfg={..._acxCfg, [_acxSetor]:l};
   renderAcx();
-  try{ await setDoc(doc(db,'configuracoes','acessosSetores'),{setores:_acxCfg, atualizadoEm:agora(), por:_demAutor()}); }
+  try{ await setDoc(doc(db,'configuracoes','acessosSetores'),{setores:_acxCfg, ocultas:_acxOc, atualizadoEm:agora(), por:_demAutor()}); }
   catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); }
 }
 window.acxAlternar=acxAlternar;
@@ -12859,9 +12911,23 @@ function renderAcx(){
   const grupos=[]; visiveis.forEach(x=>{ let g=grupos.find(y=>y.nome===x.grupo); if(!g){ g={nome:x.grupo, itens:[]}; grupos.push(g); } g.itens.push(x); });
   const menu='<aside class="pt-side"><div class="pt-side-in"><div class="pt-side-tit">SETORES</div>'+
     setores.map(k=>{ const n=(_acxCfg[k]||[]).filter(id=>cat.some(x=>x.id===id)).length;
-      return '<button class="pt-nav'+(_acxSetor===k?' on':'')+'" onclick="acxSetor(\''+k+'\')">'+nomeS(k)+(n?'<span class="ct">'+n+'</span>':'')+'</button>'; }).join('')+'</div></aside>';
+      const no=(_acxOc[k]||[]).length;
+      return '<button class="pt-nav'+(_acxSetor===k?' on':'')+'" onclick="acxSetor(\''+k+'\')">'+nomeS(k)+(no?'<span class="ct" style="background:#fee2e2;color:#b91c1c;" title="abas ocultas">🚫'+no+'</span>':'')+(n?'<span class="ct">'+n+'</span>':'')+'</button>'; }).join('')+'</div></aside>';
   let h='<div class="pt-head"><div><h1>Abas de '+nomeS(_acxSetor)+'</h1><p>'+lib.filter(id=>cat.some(x=>x.id===id)).length+' tela(s) liberada(s) além das que o setor já tem · aparecem no topo da tela inicial dele</p></div>'+
     '<div class="pt-filtros"><div class="pt-busca" style="position:relative;"><input class="pt-ctl" id="acx-busca" type="text" placeholder="Buscar tela…" value="'+String(_acxBusca||'').replace(/"/g,'&quot;')+'" oninput="acxBuscar(this.value)" style="min-width:230px;"></div></div></div>';
+  // as abas que o setor já tem: o admin esconde ou mostra
+  { const proprias=_acxCartoesDoSetor(_acxSetor).filter(x=>!q || _normNome(x.nome+' '+x.desc).includes(q)), oc=_acxOc[_acxSetor]||[];
+    if(proprias.length){
+      h+='<div class="pt-card" style="margin-bottom:14px;border-left:4px solid #b91c1c;"><div class="pt-card-h"><h3>Abas do próprio setor</h3><span>'+proprias.filter(x=>oc.includes(x.slug)).length+' oculta(s) de '+proprias.length+' · desligue para esconder do setor</span></div>'+
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;">'+
+        proprias.map(x=>{ const on=!oc.includes(x.slug);
+          return '<button onclick="acxOcultar(\''+x.slug+'\')" role="switch" aria-checked="'+on+'" data-aba="'+x.slug+'" style="display:flex;align-items:center;gap:11px;text-align:left;border:1px solid '+(on?'var(--pt-bd,#e2e8f0)':'#fca5a5')+';background:'+(on?'#fff':'#fef2f2')+';border-radius:12px;padding:10px 12px;cursor:pointer;font-family:inherit;color:inherit;min-width:0;">'+
+            '<span style="font-size:18px;flex:0 0 26px;text-align:center;'+(on?'':'opacity:.4;')+'">'+x.ic+'</span>'+
+            '<span style="flex:1;min-width:0;"><span style="display:block;font-size:13.5px;font-weight:650;'+(on?'':'text-decoration:line-through;color:#b91c1c;')+'">'+x.nome+'</span><span style="display:block;font-size:11.5px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(on?(x.desc||x.secao||''):'oculta para o setor')+'</span></span>'+
+            '<span style="flex:0 0 38px;height:22px;border-radius:99px;background:'+(on?'#16a34a':'#cbd5e1')+';position:relative;transition:background .15s;"><span style="position:absolute;top:2px;left:'+(on?'18px':'2px')+';width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;"></span></span></button>'; }).join('')+
+        '</div></div>';
+    } else if(!q) h+='<div class="pt-card" style="margin-bottom:14px;color:#64748b;font-size:13px;">A tela inicial de '+nomeS(_acxSetor)+' não é feita de cartões, então não há abas próprias para ocultar aqui.</div>';
+  }
   if(!grupos.length) h+='<div class="pt-card pt-vazio">Nenhuma tela com esse nome.</div>';
   grupos.forEach(g=>{
     h+='<div class="pt-card" style="margin-bottom:14px;"><div class="pt-card-h"><h3>'+g.nome+'</h3><span>'+g.itens.filter(x=>lib.includes(x.id)).length+' de '+g.itens.length+' liberada(s)</span></div>'+
@@ -12873,7 +12939,7 @@ function renderAcx(){
           '<span style="flex:0 0 38px;height:22px;border-radius:99px;background:'+(on?'#1e40af':'#cbd5e1')+';position:relative;transition:background .15s;"><span style="position:absolute;top:2px;left:'+(on?'18px':'2px')+';width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;"></span></span></button>'; }).join('')+
       '</div></div>';
   });
-  h+='<div class="pt-nota">A lista vem do Painel Administrativo: toda tela nova que entrar lá aparece aqui sozinha. Liberar uma tela deixa o setor <b>abrir</b> a tela; o que dentro dela é “só do admin” (apagar, configurar, pedir senha) continua fechado. '+
+  h+='<div class="pt-nota"><b>Abas do próprio setor:</b> a aba oculta some da tela do setor; você, como admin, continua vendo ela apagada, com a etiqueta “oculta”. Nada é apagado: é só religar. </div><div class="pt-nota">A lista vem do Painel Administrativo: toda tela nova que entrar lá aparece aqui sozinha. Liberar uma tela deixa o setor <b>abrir</b> a tela; o que dentro dela é “só do admin” (apagar, configurar, pedir senha) continua fechado. '+
     'Ficam de fora desta lista a entrada nos setores e as senhas.</div>';
   el.innerHTML='<div class="pt">'+menu+'<main class="pt-main">'+h+'</main></div>';
 }
@@ -19233,8 +19299,11 @@ function renderQuadraReg(){
     </div>`).join(''):'<div class="empty">Sem lançamentos nesta data.</div>');
 }
 
+/* quem pode excluir lançamento de produção: o admin e os três setores que lançam */
+function _podeExcluirLanc(){ return window.adminMode===true || ['cozinha','confeitaria','quadra'].includes(window.setorAtual); }
+window._podeExcluirLanc=_podeExcluirLanc;
 async function excluirRegQuadra(fid){
-  if(!window.adminMode){alert('Apenas o administrador pode excluir.');return;}
+  if(!_podeExcluirLanc()){alert('Este setor não pode excluir lançamentos.');return;}
   const reg=quadraRegistros.find(r=>r.firestoreId===fid);
   const msg='Excluir este lançamento?\nOs produtos serão removidos da embalagem.\n\nEssa ação não pode ser desfeita.';
   if(!confirm(msg))return;
@@ -21187,6 +21256,7 @@ function renderAdmProdConf(){
   html+='<div class="card" style="padding:14px;margin-bottom:14px;">';
   html+='<input type="text" id="prod-conf-search" placeholder="🔍 Buscar produto..." value="'+_prodConfBuscaQuery.replace(/"/g,'&quot;')+'" oninput="atualizarBuscaProdConf(this.value)" style="font-size:15px;width:100%;" />';
   html+='<button class="btn btn-secondary" style="width:100%;margin:10px 0 0;" onclick="prodConfImprimir()">🖨 Imprimir os produtos por classe (PDF)</button>';
+  html+='<button class="btn btn-secondary" style="width:100%;margin:8px 0 0;" onclick="prodConfExcel(this)">📊 Baixar a relação completa em Excel</button>';
   html+='</div>';
 
   html+='<div id="adm-prod-conf-list"></div>';
@@ -21241,6 +21311,27 @@ function prodConfImprimir(){
   w.document.open(); w.document.write(html); w.document.close();
 }
 window.prodConfImprimir=prodConfImprimir;
+/* A mesma relação em planilha: uma linha por produto, com massa, recheios, gramaturas, pacote e embalagem */
+function prodConfExcel(botao){
+  const base=(produtosConfFirebase.length?produtosConfFirebase:_PRODUTOS_ORIGINAIS).filter(p=>p && p.nome);
+  if(!base.length){ alert('Não há produtos cadastrados.'); return; }
+  const ordC=c=>{ const i=(classesProducao||[]).indexOf(c); return c?(i>=0?i:500):999; };
+  const L=base.slice().sort((a,b)=>(ordC(String(a.classe||'').trim())-ordC(String(b.classe||'').trim())) || String(a.classe||'').localeCompare(String(b.classe||''),'pt-BR') || String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+  const n=v=>{ const x=Number(v)||0; return x>0?x:''; };
+  const emb=c=>{ if(!c) return null; return (typeof embalagensList!=='undefined'?embalagensList:[]).find(e=>String(e.codigo)===String(c))||null; };
+  const linhas=L.map(p=>{ const e=emb(p.embalagemCod), gm=Number(p.grMassa)||0, g1=Number(p.grRecheio)||0, g2=Number(p.grRecheio2)||0;
+    return [String(p.cod||''), p.nome, String(p.classe||'').trim()||'Sem classe',
+      p.tipoMassa||'', n(gm), p.tipoRecheio||'', n(g1), p.tipoRecheio?(p.ocultarRecheioCoz?'não':'sim'):'',
+      p.tipoRecheio2||'', n(g2), p.tipoRecheio2?(p.ocultarRecheio2Coz?'não':'sim'):'',
+      n(gm+g1+g2), n(p.qtdPct), n(p.pesoPct),
+      String(p.embalagemCod||''), e?(e.nome||''):(p.embalagemCod?'(não está no cadastro de embalagens)':''), e?(e.tipo||''):'', n(p.embalagemQtd)]; });
+  _laXlsBaixar('produtos-confeitaria-'+laDataKey(laDataHoje())+'.xlsx', [
+    {nome:'Produtos', titulo:'Produtos da confeitaria · Monte Castelo', sub:base.length+' produtos · gramaturas por unidade · emitido em '+agora()+' por '+_demAutor(),
+     cab:['Cód','Produto','Classe','Massa','Massa (g/un)','Recheio','Recheio (g/un)','Cozinha faz?','2º recheio','2º recheio (g/un)','Cozinha faz o 2º?','Peso da unidade (g)','Un. por pacote','Peso do pacote (g)','Cód. embalagem','Embalagem usada','Tipo de embalagem','Embalagens por pacote'],
+     larg:[8,42,14,24,11,26,11,11,24,11,11,12,10,12,11,34,14,12], texto:[0,14], direita:[4,6,9,11,12,13,17], negrito:[1], linhas:linhas}
+  ], botao);
+}
+window.prodConfExcel=prodConfExcel;
 
 function renderAdmProdConfList(){
   const el=document.getElementById('adm-prod-conf-list');
@@ -30306,7 +30397,7 @@ function renderRecheioPainel(){
       '<div>'+cabTitulo('HOJE',diaHoje,true)+'<div style="border:1px solid var(--border,#e2e8f0);border-top:none;border-radius:0 0 10px 10px;padding:8px;">'+colunaDe(diaHoje)+'</div></div>'+
       '<div>'+cabTitulo('AMANHÃ',diaAmanha,false)+'<div style="border:1px solid var(--border,#e2e8f0);border-top:none;border-radius:0 0 10px 10px;padding:8px;">'+colunaDe(diaAmanha)+'</div></div>'+
     '</div>'+
-    '<div style="margin-top:14px;"><button onclick="goTo(\'s-recheio-data\')" style="width:100%;background:var(--mc-verde,#16a34a);color:#fff;border:none;padding:13px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">+ Lançar recheio</button></div>';
+    '<div style="margin-top:14px;"><button onclick="cozRecheiosAbrir()" style="width:100%;background:var(--mc-verde,#16a34a);color:#fff;border:none;padding:13px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">+ Lançar recheio</button></div>';
 }
 window.renderRecheioPainel=renderRecheioPainel;
 
@@ -36497,7 +36588,7 @@ window.crecSalvarPrePreparo=crecSalvarPrePreparo;
 
 function cozRecheiosAbrir(){
   _crecVista='dia';
-  _crecDia=_crecDia||hoje();
+  _crecDia=hoje();          // sempre abre no dia de hoje: é aqui que a cozinha lança
   goTo('s-coz-recheios');
   renderCozRecheios();
 }
@@ -36680,7 +36771,7 @@ function renderCozRecheios(){
   const sub=document.getElementById('crec-sub');
   if(sub) sub.textContent=d.diaNome+' · '+d.dia;
 
-  let h='<div style="display:flex;gap:7px;margin-bottom:10px;">'+
+  let h=(typeof elevBotaoCoz==='function'?elevBotaoCoz():'')+'<div style="display:flex;gap:7px;margin-bottom:10px;">'+
     '<button onclick="crecAbrirPrePreparo()" style="flex:1;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:10px;padding:10px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">🔀 Produtos com pré-preparo</button>'+
     '<button onclick="crecVista(\'semana\')" title="Tudo o que foi produzido de recheio na semana e onde foi usado" style="flex:1;background:var(--mc-azul,#2563eb);border:1px solid var(--mc-azul,#2563eb);color:#fff;border-radius:10px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">📊 Resumo da semana</button>'+
   '</div>';
@@ -36753,7 +36844,7 @@ function renderCozRecheios(){
           (dg.semFicha.length?(' · '+dg.semFicha.length+' sem ficha'):'')+'</div>'+
         '<div>cálculo devolveu <strong>'+dg.calcRecheios+'</strong> recheio(s) na semana, <strong>'+dg.calcNoDia+'</strong> neste dia</div>'+
       '</div>'+
-    '</div>';
+    '</div>'+_crecExtrasHtml(d);
     return;
   }
 
@@ -36781,9 +36872,65 @@ function renderCozRecheios(){
   '</div>';
 
   h+=_crecTabela(d.recheios);
+  h+=_crecExtrasHtml(d);
   el.innerHTML=h;
 }
 window.renderCozRecheios=renderCozRecheios;
+
+/* ── LANÇAR QUALQUER RECHEIO + O QUE JÁ FOI LANÇADO NO DIA (17/12/2026) ──
+   A aba "Lançar recheio" saiu: tudo é lançado aqui. Além dos recheios do
+   plano, a cozinha lança qualquer outro (fora do plano, ou matéria-prima
+   que ela prepara). Todo lançamento vai para a coleção de sempre
+   (recheios), então aparece em "Ver registros" e nos relatórios. */
+function _crecExtrasHtml(d){
+  const noPlano=new Set((d.recheios||[]).map(r=>_normNome(r.nome)));
+  const doDia=(typeof regRecheios!=='undefined'?regRecheios:[]).filter(r=>r.data===_crecDia);
+  const tot=doDia.reduce((t,r)=>t+(parseFloat(r.qtdKg)||0),0);
+  const fora=doDia.filter(r=>!noPlano.has(_normNome(_recNomeOficial(r.recheio||'','recheio')||r.recheio||'')));
+  let h='<button onclick="crecLancarOutro()" style="width:100%;margin-top:14px;background:#fff;border:2px dashed var(--mc-azul,#2563eb);color:var(--mc-azul,#2563eb);border-radius:12px;padding:14px;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit;">＋ Lançar outro recheio <span style="font-weight:500;font-size:12px;">· que não está no plano deste dia</span></button>';
+  h+='<div class="card" style="margin-top:14px;padding:14px 16px;" id="crec-lancados">'+
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;"><span style="font-size:14px;font-weight:800;">🧾 Lançado em '+String(_crecDia).slice(0,5)+'</span>'+
+    '<span style="font-size:12px;color:var(--text-secondary);">'+doDia.length+' lançamento(s) · '+_fmtKg(tot)+' kg'+(fora.length?' · <b style="color:#b45309;">'+fora.length+' fora do plano</b>':'')+'</span></div>';
+  if(!doDia.length) h+='<div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;">Nada lançado neste dia ainda.</div>';
+  else h+=doDia.map(r=>{ const eFora=fora.includes(r);
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);margin-top:8px;">'+
+      '<div style="flex:1;min-width:0;"><div style="font-size:13.5px;font-weight:700;">'+r.recheio+(eFora?' <span style="font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border-radius:99px;padding:2px 8px;white-space:nowrap;">fora do plano</span>':'')+'</div>'+
+      '<div style="font-size:11px;color:var(--text-secondary);">'+String(r.hora||'').slice(-5)+(r.obs?' · <em>'+r.obs+'</em>':'')+(r.editadoEm?' · editado':'')+'</div></div>'+
+      '<b style="font-size:15px;white-space:nowrap;">'+_fmtKg(parseFloat(r.qtdKg)||0)+' kg</b>'+
+      (r.firestoreId?'<button onclick="excluirRegistro(\'recheios\',\''+r.firestoreId+'\',\''+escapeJsStr(r.recheio+' · '+r.qtdKg+' kg')+'\')" title="Excluir este lançamento" style="background:none;border:1px solid #ef9a9a;color:#c62828;font-size:12px;padding:6px 9px;border-radius:8px;cursor:pointer;font-family:inherit;">🗑</button>':'')+
+    '</div>'; }).join('');
+  h+='<button onclick="window._cozData=\''+_crecDia+'\';goTo(\'s-coz-reg\')" style="width:100%;margin-top:12px;background:#fff;border:1px solid var(--border);color:var(--text-secondary);border-radius:10px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">📊 Abrir os registros (editar quantidade)</button></div>';
+  return h;
+}
+let _crecOutroBusca='';
+function crecLancarOutro(){
+  document.getElementById('crec-outro')?.remove(); _crecOutroBusca='';
+  const ov=document.createElement('div'); ov.id='crec-outro';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:3300;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;max-height:88vh;display:flex;flex-direction:column;">'+
+    '<div style="padding:18px 18px 10px;"><div style="font-size:11px;font-weight:800;color:#1e40af;letter-spacing:.5px;">🥣 LANÇAR OUTRO RECHEIO · '+_crecDiaSemana(_crecDia)+' '+String(_crecDia).slice(0,5)+'</div>'+
+      '<div style="font-size:17px;font-weight:800;margin-top:3px;">Qual recheio?</div>'+
+      '<input type="search" id="crec-outro-busca" oninput="crecOutroFiltro(this.value)" placeholder="🔍 Buscar" style="width:100%;margin-top:10px;font-size:16px;padding:11px;border-radius:10px;border:1px solid var(--border-md,#d1d5db);box-sizing:border-box;font-family:inherit;"></div>'+
+    '<div id="crec-outro-lista" style="flex:1;overflow-y:auto;padding:0 14px;"></div>'+
+    '<div style="padding:12px 18px 16px;"><button class="btn btn-secondary" style="width:100%;" onclick="document.getElementById(\'crec-outro\').remove()">Cancelar</button></div></div>';
+  document.body.appendChild(ov); _crecOutroLista();
+}
+function crecOutroFiltro(v){ _crecOutroBusca=String(v||''); _crecOutroLista(); }
+function _crecOutroLista(){
+  const el=document.getElementById('crec-outro-lista'); if(!el) return;
+  const q=_normNome(_crecOutroBusca||'');
+  const noPlano=new Set((crecDados(_crecDia).recheios||[]).map(r=>_normNome(r.nome)));
+  const daCoz=new Set((typeof RECHEIOS!=='undefined'?RECHEIOS:[]).map(r=>_normNome(r)));
+  const lista=_recheiosLancaveis().filter(n=>!q || _normNome(n).indexOf(q)>=0);
+  el.innerHTML=lista.length?lista.map(n=>'<button onclick="crecOutroEscolher(\''+escapeJsStr(n)+'\')" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:6px;cursor:pointer;font-family:inherit;font-size:14.5px;font-weight:700;">'+
+      '<span style="flex:1;min-width:0;">'+n+'</span>'+
+      (daCoz.has(_normNome(n))?'':'<span style="font-size:10px;font-weight:800;color:#b45309;">MP</span>')+
+      (noPlano.has(_normNome(n))?'<span style="font-size:10px;font-weight:700;color:#1d4ed8;background:#eff6ff;border-radius:99px;padding:2px 8px;white-space:nowrap;">no plano do dia</span>':'')+
+      '<span style="color:var(--text-muted);">›</span></button>').join('')
+    :'<div style="padding:22px;text-align:center;color:var(--text-secondary);font-size:13px;">Nenhum recheio com esse nome no cadastro.</div>';
+}
+function crecOutroEscolher(nome){ document.getElementById('crec-outro')?.remove(); crecLancar(nome); }
+window.crecLancarOutro=crecLancarOutro; window.crecOutroFiltro=crecOutroFiltro; window.crecOutroEscolher=crecOutroEscolher;
 
 function _crecSeletorDia(){
   const hoje0=hoje();
@@ -36967,8 +37114,11 @@ window.crecMarcarTudo=crecMarcarTudo;
 /* Lançar a produção do recheio: vai para o mesmo lugar de sempre */
 function crecLancar(recheio){
   const d=crecDados(_crecDia);
-  const r=d.recheios.find(x=>_normNome(x.nome)===_normNome(recheio)); if(!r) return;
+  // fora do plano do dia: lança do mesmo jeito, só não tem meta
+  const r=d.recheios.find(x=>_normNome(x.nome)===_normNome(recheio)) ||
+    {nome:recheio, livre:true, meta:0, falta:0, feito:(typeof _acCozProducaoRecheioDia==='function'?_acCozProducaoRecheioDia(_normNome(recheio), _crecDia):0)};
   const sug=r.multiplos && r.multiplos.batidas.length ? r.multiplos.total : (r.falta>0?r.falta:0);
+  document.getElementById('crec-lanc')?.remove();
 
   const ov=document.createElement('div');
   ov.id='crec-lanc';
@@ -36977,7 +37127,7 @@ function crecLancar(recheio){
     '<div style="font-size:11px;font-weight:800;color:#1e40af;letter-spacing:.5px;">🥣 LANÇAR PRODUÇÃO</div>'+
     '<div style="font-size:18px;font-weight:800;margin-top:3px;">'+r.nome+'</div>'+
     '<div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">'+
-      'meta de hoje '+_fmtKg(r.meta)+' kg · já feito '+_fmtKg(r.feito)+' kg</div>'+
+      '<b>'+_crecDiaSemana(_crecDia)+' '+String(_crecDia).slice(0,5)+'</b> · '+(r.livre?('fora do plano deste dia · já lançado '+_fmtKg(r.feito)+' kg'):('meta do dia '+_fmtKg(r.meta)+' kg · já feito '+_fmtKg(r.feito)+' kg'))+'</div>'+
     '<div style="position:relative;margin-top:16px;">'+
       '<input type="number" id="crec-kg" step="any" min="0" value="'+(sug>0?String(Math.round(sug*100)/100):'')+'" placeholder="0" '+
         'style="width:100%;padding:16px 50px 16px 16px;border:2px solid var(--border-md,#cbd5e1);border-radius:11px;font-size:22px;font-weight:800;font-family:inherit;box-sizing:border-box;">'+
@@ -36986,6 +37136,7 @@ function crecLancar(recheio){
     (r.multiplos && r.multiplos.batidas.length
       ? '<div style="font-size:11px;color:var(--text-secondary);margin-top:6px;">sugestão: '+r.multiplos.batidas.map(b=>_fmtKg(b)).join(' + ')+' kg</div>'
       : '')+
+    '<input type="text" id="crec-obs" placeholder="Observação (opcional) — ex: lote extra" style="width:100%;margin-top:10px;padding:11px 12px;border:1px solid var(--border-md,#cbd5e1);border-radius:10px;font-size:14px;font-family:inherit;box-sizing:border-box;">'+
     '<div style="display:flex;gap:8px;margin-top:16px;">'+
       '<button class="btn btn-secondary" style="flex:1;" onclick="document.getElementById(\'crec-lanc\').remove()">Cancelar</button>'+
       '<button class="btn btn-primary" style="flex:1;" onclick="crecSalvarLanc(\''+escapeJsStr(r.nome)+'\')">Lançar</button></div>'+
@@ -37000,13 +37151,15 @@ window.crecLancar=crecLancar;
 async function crecSalvarLanc(recheio){
   const v=parseFloat(String((document.getElementById('crec-kg')||{}).value||'').replace(',','.'))||0;
   if(v<=0){ alert('Informe os quilos.'); return; }
+  if(typeof mcExigirInternet==='function' && !mcExigirInternet('recheio')) return;
+  const obs=String((document.getElementById('crec-obs')||{}).value||'').trim();
   document.getElementById('crec-lanc')?.remove();
 
   /* Mostra na hora, sem esperar o banco responder: a cozinha lança e
      vê o progresso subir. O snapshot chega depois e substitui. */
   const reg={
     recheio:_recNomeOficial(recheio,'recheio'),
-    qtdKg:v, obs:'', hora:agora(), data:_crecDia, timestamp:Date.now(),
+    qtdKg:v, obs:obs, hora:agora(), data:_crecDia, timestamp:Date.now(), lancadoPor:_demAutor(),
     _local:true
   };
   if(typeof regRecheios!=='undefined') regRecheios.unshift(reg);
@@ -37014,7 +37167,7 @@ async function crecSalvarLanc(recheio){
 
   try{
     await addDoc(collection(db,'recheios'), {
-      recheio:reg.recheio, qtdKg:v, obs:'', hora:reg.hora, data:reg.data, timestamp:reg.timestamp
+      recheio:reg.recheio, qtdKg:v, obs:obs, hora:reg.hora, data:reg.data, timestamp:reg.timestamp, lancadoPor:reg.lancadoPor
     });
   }catch(e){
     // deu errado: tira o que foi mostrado e avisa
@@ -46480,6 +46633,7 @@ function elevAtualizarTelas(){
   const t=document.querySelector('.screen.active')?.id;
   if(t==='s-acomp') renderAcomp();
   if(t==='s-acomp-coz') renderAcompCoz();
+  if(t==='s-coz-recheios' && typeof renderCozRecheios==='function') renderCozRecheios();
 }
 
 async function elevAvisar(){
