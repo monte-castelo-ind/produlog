@@ -3596,7 +3596,7 @@
         <div class="mc-sector-icon" style="background:#ccfbf1;">⏱</div>
         <div class="mc-sector-info">
           <div class="mc-sector-title">PCP · Análise de produtos</div>
-          <div class="mc-sector-desc">Tempo por 100 pacotes, pessoas e máquinas de cada produto, com classificação por cor</div>
+          <div class="mc-sector-desc">Tempo, pessoas e máquinas de cada produto · estoque e pedidos dos produtos de revenda</div>
         </div>
         <span class="mc-sector-arrow">›</span>
       </button>
@@ -4349,6 +4349,7 @@
         <div class="mc-page-sub">Gerenciar kits da Quadra</div>
       </div>
       <div class="mc-header-actions">
+        <button class="mc-act-btn-secondary" onclick="kitsImprimir()" title="Imprimir todas as receitas da Quadra" aria-label="Imprimir todas as receitas da Quadra" style="font-size:18px;padding:6px 12px;">🖨</button>
         <button class="mc-act-btn-primary" onclick="abrirNovoKit()">+ Novo Kit</button>
       </div>
     </div>
@@ -5904,7 +5905,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='17/12/2026 · 80';
+  var VERSAO='18/12/2026 · 81';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -10470,11 +10471,423 @@ const _pcpDur=m=>{ m=Math.round(Number(m)||0); return m<60?(m+' min'):(Math.floo
 function _pcpCfg(){ const c=_pcpCfgDoc||{}; return {maquinas:Array.isArray(c.maquinas)?c.maquinas:[], etapas:Array.isArray(c.etapas)&&c.etapas.length?c.etapas:PCP_PADRAO.etapas, faixas:Array.isArray(c.faixas)&&c.faixas.length?c.faixas:PCP_PADRAO.faixas}; }
 async function _pcpCfgGravar(mud){ const c=_pcpCfg(), novo={maquinas:c.maquinas, etapas:c.etapas, faixas:c.faixas, ...mud}; _pcpCfgDoc=novo; renderPcp();
   try{ await setDoc(doc(db,'configuracoes','pcp'), {...novo, atualizadoEm:agora(), por:_demAutor()}); }catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); } }
-function _pcpEscutar(){ if(_pcpOuvindo) return; _pcpOuvindo=true;
+function _pcpEscutar(){ if(_pcpOuvindo) return; _pcpOuvindo=true; _rvEscutar();
   const red=()=>{ if(document.querySelector('.screen.active')?.id==='s-pcp' && !document.getElementById('pcp-form')) renderPcp(); };
   onSnapshot(collection(db,'pcpMedicoes'), snap=>{ try{ _pcpMed=snap.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0)); _pcpPronto=true; red(); }catch(e){ console.error('pcpMedicoes', e); } }, e=>{ console.error('pcpMedicoes err', e); _pcpPronto=true; red(); });
   onSnapshot(doc(db,'configuracoes','pcp'), snap=>{ try{ _pcpCfgDoc=snap.exists()?(snap.data()||{}):{}; red(); }catch(e){ console.error(e); } }, e=>console.error('cfg pcp', e)); }
 function pcpAbrir(){ _pcpEscutar(); _pcp={..._pcp, aba:'produtos', prod:''}; goTo('s-pcp'); renderPcp(); }
+/* ══ REVENDA · produtos comprados prontos (18/12/2026) ══
+   Aba da PCP para os produtos que a empresa compra e revende (não fabrica).
+   Estoque em tempo real = última contagem + chegadas lançadas − o que saiu nos carregamentos (bipado).
+   Ordem de compra: a PCP monta, ajusta o preço do kg e confirma; vai direto para o Rafael como requisição
+   de recebimento (não passa pelo comprador). A entrada no estoque é lançada pela PCP quando a nota chega.
+   Cadastro: configuracoes/revenda · Movimentos: revendaMov · Ordens: revendaOC */
+const RV_DIAS=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'], RV_DIAS3=['dom','seg','ter','qua','qui','sex','sáb'];
+const RV_PADRAO={ margem:20, janela:28,
+  fornecedores:[{id:'belfoods',nome:'Belfoods',diaPedido:5,diaChegada:4},{id:'dlucas',nome:'Dlucas',diaPedido:5,diaChegada:4}],
+  produtos:[['292','Mini Croissant Frango Premium','belfoods'],['293','Mini Croissant Presunto Premium','belfoods'],['294','Mini Croissant Goiabada Premium','belfoods'],['295','Mini Croissant Chocolate Premium','belfoods'],['500','Bauru Folhado','belfoods'],['501','Fagotto (Calabrinho Cal.Cheddar)','belfoods'],['502','Hamburgão Carne Cheddar','belfoods'],
+    ['300','Mini Croissant Frango','dlucas'],['302','Mini Croissant Goiabada','dlucas'],['303','Mini Croissant Chocolate Preto','dlucas'],['306','Mini Croissant Chocolate Branco','dlucas'],['304','Mini Croissant Coco','dlucas'],['305','Mini Strudel de Maça/Canela','dlucas']]
+    .map(a=>({cod:a[0],nome:a[1],fornId:a[2],kgPct:0,precoKg:0,pctCx:0})) };
+let _rvCfgDoc=null, _rvMov=[], _rvOCs=[], _rvProntoN=0, _rvF=null, _rvCad=null;
+const _rvEsc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _rvNum=v=>{ const n=parseFloat(String(v==null?'':v).trim().replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')); return isFinite(n)?n:0; };
+const _rvN=(v,c)=>(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:0, maximumFractionDigits:c==null?0:c});
+const _rv0=d=>{ const x=new Date(d); x.setHours(0,0,0,0); return x; };
+const _rvMais=(d,n)=>{ const x=new Date(d); x.setDate(x.getDate()+n); return x; };
+const _rvBR=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+const _rvCurta=d=>RV_DIAS3[d.getDay()]+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');
+const _rvISO=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+/* 'dd/mm/aaaa' ou 'dd/mm/aaaa hh:mm' → milissegundos (0 se não der para ler) */
+function _rvT(s){ const m=String(s||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/); if(!m) return 0; const d=new Date(+m[3],+m[2]-1,+m[1],m[4]?+m[4]:12,m[5]?+m[5]:0,0,0); return isNaN(d)?0:d.getTime(); }
+function _rvCfg(){ const c=_rvCfgDoc||{}; return { margem:(c.margem==null?RV_PADRAO.margem:Number(c.margem)||0), janela:Number(c.janela)||RV_PADRAO.janela,
+  fornecedores:Array.isArray(c.fornecedores)?c.fornecedores:RV_PADRAO.fornecedores, produtos:Array.isArray(c.produtos)?c.produtos:RV_PADRAO.produtos }; }
+async function _rvCfgGravar(mud){ const c=_rvCfg(), novo={margem:c.margem, janela:c.janela, fornecedores:c.fornecedores, produtos:c.produtos, ...mud}; _rvCfgDoc=novo; renderPcp();
+  try{ await setDoc(doc(db,'configuracoes','revenda'), {...novo, atualizadoEm:agora(), por:_demAutor()}); }catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); } }
+function _rvEscutar(){
+  const red=()=>{ if(document.querySelector('.screen.active')?.id==='s-pcp' && _pcp.aba==='revenda' && !document.getElementById('rv-modal')) renderPcp(); };
+  window._rvRedesenhar=red;
+  onSnapshot(doc(db,'configuracoes','revenda'), s=>{ try{ _rvCfgDoc=s.exists()?(s.data()||{}):null; _rvProntoN|=1; red(); }catch(e){ console.error(e); } }, e=>{ console.error('revenda cfg', e); _rvProntoN|=1; red(); });
+  onSnapshot(collection(db,'revendaMov'), s=>{ try{ _rvMov=s.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0)); _rvProntoN|=2; red(); }catch(e){ console.error(e); } }, e=>{ console.error('revendaMov', e); _rvProntoN|=2; red(); });
+  onSnapshot(collection(db,'revendaOC'), s=>{ try{ _rvOCs=s.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0)); _rvProntoN|=4; red(); }catch(e){ console.error(e); } }, e=>{ console.error('revendaOC', e); _rvProntoN|=4; red(); });
+}
+const _rvForn=id=>_rvCfg().fornecedores.find(f=>f.id===id);
+const _rvProd=cod=>_rvCfg().produtos.find(p=>_codEq(p.cod,cod));
+/* tudo o que saiu nos carregamentos: a quantidade bipada, com o momento do carregamento */
+function _rvVendas(){
+  const out=[]; let primeiro=0;
+  (typeof carregamentos!=='undefined'?carregamentos:[]).forEach(c=>{
+    const t=_rvT(c.concluidoEm)||_rvT(c.iniciadoEm)||_rvT(c.data)||Number(c.timestamp)||0; if(!t) return;
+    if(c.status==='concluido' || c.status==='conferindo'){ if(!primeiro || t<primeiro) primeiro=t; }
+    /* cada bipagem tem a própria hora (log). Com ela, a saída entra no minuto em que foi bipada, e uma contagem
+       feita no meio de um carregamento separa certo o antes e o depois. Sem log (arquivado, ou produto que não
+       precisa bipar), a quantidade inteira vale no momento do carregamento ou do pedido. */
+    const soma=(it, tRef)=>{ const q=parseInt(it.qtdBipada)||0; if(q<=0) return; const p=_rvProd(it.codigo); if(!p) return;
+      const base={cod:String(p.cod), carreg:c.nome||'Carregamento', aberto:c.status!=='concluido'}, partes=[]; let s=0;
+      (Array.isArray(it.log)?it.log:[]).forEach(l=>{ const tl=_rvT(l.em), ql=Number(l.qtd)||0; if(tl && ql){ partes.push({t:tl+59000, q:ql}); s+=ql; } });   /* a hora do bip só tem minuto: vale o fim dele, para a saída nunca ficar de fora por segundos */
+      if(partes.length && s===q) partes.forEach(x=>out.push({...base, qtd:x.q, t:x.t})); else out.push({...base, qtd:q, t:tRef}); };
+    if(c.modo==='pedido' && c.pedidos) Object.keys(c.pedidos).forEach(k=>{ const pd=c.pedidos[k]; if(pd) (pd.itens||[]).forEach(it=>soma(it, _rvT(pd.concluidoEm)||t)); });
+    else (c.itens||[]).forEach(it=>soma(it, t));
+  });
+  return {lista:out, primeiro};
+}
+/* quanto de cada ordem de compra já teve chegada lançada */
+function _rvRecebidoOC(ocId, cod){ return _rvMov.filter(m=>m.tipo==='entrada' && m.ocId===ocId && _codEq(m.cod,cod)).reduce((t,m)=>t+(Number(m.qtd)||0),0); }
+const _rvOCAbertas=fornId=>_rvOCs.filter(o=>o.status==='aberta' && (!fornId || o.fornId===fornId));
+function _rvReqDaOC(o){ return (typeof requisicoes!=='undefined'?requisicoes:[]).find(r=>r.revendaOcId===o.id && r.status!=='cancelado')||null; }
+/* ciclo do fornecedor: até quando pedir e quando chega; quem pede até d1 só volta a receber em a2 */
+function _rvCiclo(f){
+  const h=_rv0(new Date()), dp=(f&&f.diaPedido!=null)?Number(f.diaPedido):5, dc=(f&&f.diaChegada!=null)?Number(f.diaChegada):4;
+  let d1=h; while(d1.getDay()!==dp) d1=_rvMais(d1,1);
+  let a1=_rvMais(d1,1); while(a1.getDay()!==dc) a1=_rvMais(a1,1);
+  const dias=(a,b)=>Math.round((b-a)/86400000);
+  return {h, d1, a1, d2:_rvMais(d1,7), a2:_rvMais(a1,7), ateD1:dias(h,d1), ateA1:dias(h,a1), ateA2:dias(h,_rvMais(a1,7))};
+}
+/* o retrato de um produto: estoque, a caminho, venda média, cobertura e quanto pedir */
+function _rvRetrato(p, V, cfg, ciclo){
+  const movs=_rvMov.filter(m=>_codEq(m.cod,p.cod));
+  let base=null; movs.forEach(m=>{ if(m.tipo==='inicial' || m.tipo==='ajuste') base=m; });
+  const t0=base?(base.ts||0):0;
+  const ent=movs.filter(m=>m.tipo==='entrada' && (m.ts||0)>t0).reduce((t,m)=>t+(Number(m.qtd)||0),0);
+  const meus=V.lista.filter(v=>_codEq(v.cod,p.cod));
+  const sai=base?meus.filter(v=>v.t>t0).reduce((t,v)=>t+v.qtd,0):0;
+  const est=base?((Number(base.qtd)||0)+ent-sai):null;
+  const agoraMs=Date.now(), ini=agoraMs-cfg.janela*86400000;
+  const vend=meus.filter(v=>v.t>=ini).reduce((t,v)=>t+v.qtd,0);
+  const diasHist=V.primeiro?Math.max(7, Math.min(cfg.janela, Math.ceil((agoraMs-V.primeiro)/86400000))):cfg.janela;
+  const mDia=vend/diasHist, fator=1+cfg.margem/100;
+  let pend=0, pendAntes=0; _rvOCAbertas(p.fornId).forEach(o=>{ const it=(o.itens||[]).find(i=>_codEq(i.cod,p.cod)); if(!it) return;
+    const r=Math.max(0,(Number(it.qtd)||0)-_rvRecebidoOC(o.id,p.cod)); pend+=r; const tp=_rvT(o.previsao); if(!tp || tp<_rv0(ciclo.a1).getTime()) pendAntes+=r; });
+  const precA1=mDia*ciclo.ateA1*fator, precA2=mDia*ciclo.ateA2*fator, e=est==null?0:est;
+  let sug=Math.max(0, Math.ceil(precA2-e-pend)); const cx=Number(p.pctCx)||0; if(cx>1 && sug>0) sug=Math.ceil(sug/cx)*cx;
+  const cobDias=(est!=null && mDia>0)?Math.max(0,e)/mDia:null;
+  let st='ok';
+  if(est==null) st='sembase'; else if(e<0) st='negativo'; else if(mDia<=0) st='semvenda'; else if(e+pendAntes<precA1) st='risco'; else if(sug>0) st='pedir';
+  return {p, base, est, ent, sai, vend, mDia, mSem:mDia*7, diasHist, pend, precA1, precA2, sug, cobDias, acaba:cobDias==null?null:_rvMais(ciclo.h, Math.floor(cobDias)), st, vendas:meus};
+}
+const RV_ST={ok:['#16a34a','✓ coberto'], pedir:['#d97706','pedir'], risco:['#dc2626','risco de falta'], semvenda:['#64748b','sem venda no período'], sembase:['#7c3aed','falta o estoque inicial'], negativo:['#dc2626','estoque negativo · conferir']};
+
+function _rvTela(){
+  const esc=_rvEsc, cfg=_rvCfg(), V=_rvVendas();
+  if(_rvProntoN!==7) return '<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Carregando…</div>';
+  const bt=(txt,fn,cor,ex)=>'<button onclick="'+fn+'" style="border:1px solid '+(cor||'#cbd5e1')+';background:'+(ex?cor:'#fff')+';color:'+(ex?'#fff':(cor||'#0f172a'))+';border-radius:10px;padding:10px 14px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;">'+txt+'</button>';
+  let h='<div style="background:linear-gradient(135deg,#0f172a,#065f46);border-radius:16px;padding:16px 18px;margin-bottom:12px;color:#fff;"><div style="font-size:18px;font-weight:900;">🛒 Revenda · produtos comprados prontos</div>'+
+    '<div style="font-size:12.5px;color:#d1fae5;margin-top:4px;line-height:1.5;">Estoque em tempo real = última contagem + chegadas lançadas − o que saiu nos carregamentos. A sugestão de pedido cobre o consumo previsto até a chegada do pedido <b style="color:#fff;">seguinte</b>, com a margem de segurança.</div></div>';
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:10px 14px;margin-bottom:14px;">'+
+    '<span style="font-size:13px;font-weight:800;color:#0f172a;">Margem de segurança</span>'+
+    '<span style="display:inline-flex;align-items:center;gap:6px;"><button onclick="rvMargem(-5)" aria-label="Diminuir a margem" style="width:38px;height:38px;border-radius:9px;border:1px solid #cbd5e1;background:#f8fafc;font-size:20px;font-weight:800;cursor:pointer;">−</button>'+
+      '<b id="rv-margem" style="min-width:58px;text-align:center;font-size:20px;color:#065f46;">'+_rvN(cfg.margem)+'%</b>'+
+      '<button onclick="rvMargem(5)" aria-label="Aumentar a margem" style="width:38px;height:38px;border-radius:9px;border:1px solid #cbd5e1;background:#f8fafc;font-size:20px;font-weight:800;cursor:pointer;">+</button></span>'+
+    '<span style="font-size:13px;font-weight:800;color:#0f172a;margin-left:8px;">Venda média dos últimos</span>'+
+    '<select onchange="rvJanela(this.value)" aria-label="Período da média" style="width:auto;height:38px;border-radius:9px;border:1px solid #cbd5e1;font:inherit;font-size:14px;font-weight:700;padding:0 8px;">'+[14,21,28,42,56].map(n=>'<option value="'+n+'"'+(cfg.janela===n?' selected':'')+'>'+n+' dias</option>').join('')+'</select>'+
+    '<span style="flex:1;"></span>'+bt('⚙️ Cadastro','rvCadastro()')+'</div>';
+  if(!cfg.fornecedores.length) h+='<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Nenhum fornecedor cadastrado. Toque em <b>Cadastro</b>.</div>';
+  cfg.fornecedores.forEach(f=>{
+    const ciclo=_rvCiclo(f), P=cfg.produtos.filter(p=>p.fornId===f.id), R=P.map(p=>_rvRetrato(p,V,cfg,ciclo));
+    const risco=R.filter(r=>r.st==='risco').length, pedir=R.filter(r=>r.st==='pedir'||r.st==='risco').length, semb=R.filter(r=>r.st==='sembase').length;
+    const urg=ciclo.ateD1===0?'#dc2626':(ciclo.ateD1<=1?'#d97706':'#0f766e');
+    const prazo=ciclo.ateD1===0?'HOJE é o último dia':(ciclo.ateD1===1?'amanhã é o último dia':('faltam '+ciclo.ateD1+' dias'));
+    h+='<div style="background:#fff;border:1px solid #cbd5e1;border-radius:16px;margin-bottom:18px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.06);" data-forn="'+esc(f.id)+'">'+
+      '<div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">'+
+        '<div style="flex:1 1 220px;min-width:0;"><div style="font-size:20px;font-weight:900;color:#0f172a;">'+esc(f.nome)+'</div>'+
+          '<div style="font-size:12px;color:#64748b;margin-top:2px;">'+P.length+' produto(s)'+(risco?' · <b style="color:#dc2626;">'+risco+' com risco de falta</b>':'')+(pedir-risco>0?' · <b style="color:#d97706;">'+(pedir-risco)+' para pedir</b>':'')+(semb?' · <b style="color:#7c3aed;">'+semb+' sem estoque inicial</b>':'')+'</div></div>'+
+        '<div style="flex:0 1 auto;background:'+urg+';color:#fff;border-radius:12px;padding:8px 14px;line-height:1.3;"><div style="font-size:11px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.04em;">Pedir até '+_rvCurta(ciclo.d1)+' · '+prazo+'</div>'+
+          '<div style="font-size:13px;font-weight:800;">chega '+_rvCurta(ciclo.a1)+' · o seguinte só '+_rvCurta(ciclo.a2)+'</div></div>'+
+      '</div>'+
+      '<div style="padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;background:#f8fafc;">'+
+        bt('🧾 Nova ordem de compra','rvOCNova(\''+escapeJsStr(f.id)+'\')','#065f46',true)+bt('📥 Lançar chegada (nota)','rvChegada(\''+escapeJsStr(f.id)+'\',\'\')','#1e3a8a')+bt('📋 Contagem / estoque inicial','rvContagem(\''+escapeJsStr(f.id)+'\')','#475569')+'</div>';
+    if(!P.length) h+='<div style="padding:18px;color:#64748b;font-size:13px;">Nenhum produto neste fornecedor. Inclua em <b>Cadastro</b>.</div>';
+    else {
+      const th=(t,al)=>'<th style="padding:9px 10px;text-align:'+(al||'right')+';font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;border-bottom:2px solid #e2e8f0;">'+t+'</th>';
+      h+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:760px;"><thead><tr>'+th('Produto','left')+th('Estoque')+th('A caminho')+th('Venda / semana')+th('Dura até','left')+th('Precisa até '+_rvCurta(ciclo.a2))+th('Pedir agora')+th('Situação','left')+'</tr></thead><tbody>'+
+        R.map(r=>{ const s=RV_ST[r.st], p=r.p, td=(c,al,ex)=>'<td style="padding:11px 10px;text-align:'+(al||'right')+';border-bottom:1px solid #f1f5f9;vertical-align:middle;'+(ex||'')+'">'+c+'</td>';
+          const cob=r.cobDias==null?'<span style="color:#94a3b8;">—</span>':('<b style="color:'+(r.st==='risco'?'#dc2626':'#0f172a')+';">'+_rvCurta(r.acaba)+'</b><span style="display:block;font-size:11px;color:#64748b;">'+_rvN(r.cobDias)+' dia(s)</span>'+
+            '<span style="display:block;height:5px;border-radius:3px;background:#e2e8f0;margin-top:4px;overflow:hidden;width:96px;"><span style="display:block;height:100%;width:'+Math.min(100,Math.round(r.cobDias/Math.max(1,ciclo.ateA2)*100))+'%;background:'+s[0]+';"></span></span>');
+          return '<tr onclick="rvDetalhe(\''+escapeJsStr(p.cod)+'\')" style="cursor:pointer;" data-cod="'+esc(p.cod)+'">'+
+            td('<b style="font-size:14px;color:#0f172a;">'+esc(p.nome)+'</b><span style="display:block;font-size:11px;color:#64748b;">cód '+esc(p.cod)+(Number(p.kgPct)?' · '+_rvN(p.kgPct,3)+' kg/pct':'')+'</span>','left','border-left:5px solid '+s[0]+';')+
+            td(r.est==null?'<span style="color:#7c3aed;font-weight:800;">?</span>':'<b style="font-size:19px;color:'+(r.est<0?'#dc2626':'#0f172a')+';">'+_rvN(r.est)+'</b><span style="display:block;font-size:10.5px;color:#94a3b8;">pct</span>')+
+            td(r.pend?'<b style="font-size:15px;color:#1e3a8a;">+'+_rvN(r.pend)+'</b>':'<span style="color:#cbd5e1;">—</span>')+
+            td(r.mDia>0?'<b style="font-size:15px;">'+_rvN(r.mSem,1)+'</b><span style="display:block;font-size:10.5px;color:#94a3b8;">'+_rvN(r.mDia,1)+' / dia</span>':'<span style="color:#cbd5e1;">—</span>')+
+            td(cob,'left')+
+            td(r.mDia>0?'<b style="font-size:15px;">'+_rvN(Math.ceil(r.precA2))+'</b>':'<span style="color:#cbd5e1;">—</span>')+
+            td(r.sug>0?'<b style="font-size:19px;color:'+s[0]+';">'+_rvN(r.sug)+'</b>':'<span style="color:#16a34a;font-weight:800;">0</span>')+
+            td('<span style="display:inline-block;font-size:11.5px;font-weight:800;color:#fff;background:'+s[0]+';border-radius:99px;padding:4px 10px;white-space:nowrap;">'+s[1]+'</span>','left')+'</tr>'; }).join('')+'</tbody></table></div>';
+    }
+    const ocs=_rvOCAbertas(f.id);
+    if(ocs.length) h+='<div style="padding:12px 16px 14px;background:#eff6ff;border-top:1px solid #bfdbfe;"><div style="font-size:12px;font-weight:800;color:#1e3a8a;text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px;">Pedidos a caminho ('+ocs.length+')</div>'+ocs.map(o=>_rvOCCard(o)).join('')+'</div>';
+    h+='</div>';
+  });
+  const fech=_rvOCs.filter(o=>o.status!=='aberta').slice(0,12);
+  if(fech.length) h+='<details style="background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:12px 16px;margin-bottom:14px;"><summary style="cursor:pointer;font-size:13.5px;font-weight:800;color:#334155;">Ordens de compra encerradas ('+_rvOCs.filter(o=>o.status!=='aberta').length+')</summary><div style="margin-top:10px;">'+fech.map(o=>_rvOCCard(o)).join('')+'</div></details>';
+  h+='<div style="font-size:12px;color:#64748b;line-height:1.6;padding:0 4px 20px;">Venda = pacotes bipados nos carregamentos do ProduLog (os já finalizados e o que está sendo bipado agora). Faça a contagem com nenhum carregamento em andamento, para o estoque partir do número certo.</div>';
+  return h;
+}
+function _rvOCCard(o){
+  const esc=_rvEsc, req=_rvReqDaOC(o), ab=o.status==='aberta';
+  const atr=ab && _rvT(o.previsao) && _rv0(new Date()).getTime()>_rv0(new Date(_rvT(o.previsao))).getTime();
+  let rafa=''; if(req){ const rec=(req.itens||[]).reduce((t,i)=>t+(Number(i.rec)||0),0); rafa=req.status==='recebido'?'Rafael: recebido'+(req.comFalta?' com falta':''):(rec>0?'Rafael: recebeu '+_rvN(rec)+' pct em parte':'Rafael: aguardando a entrega'); }
+  return '<div style="background:#fff;border:1px solid '+(atr?'#fca5a5':'#cbd5e1')+';border-radius:12px;padding:11px 13px;margin-bottom:8px;" data-oc="'+esc(o.id)+'">'+
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><div style="flex:1 1 240px;min-width:0;"><div style="font-size:14.5px;font-weight:800;">OC #'+String(o.numero||0).padStart(4,'0')+' · '+esc(o.fornecedorNome||'')+' <span style="font-weight:600;color:#64748b;font-size:12px;">· '+esc(o.criadoEm||'')+'</span></div>'+
+      '<div style="font-size:12px;color:'+(atr?'#dc2626':'#64748b')+';margin-top:2px;">'+(ab?('previsão de chegada '+esc(o.previsao||'—')+(atr?' · <b>ATRASADA</b>':'')):(o.status==='cancelada'?'cancelada em '+esc(o.fechadoEm||''):'encerrada em '+esc(o.fechadoEm||'')))+' · '+_fmtRS(o.totalRS)+(rafa?' · '+rafa:'')+'</div></div>'+
+      (ab?'<button onclick="rvChegada(\''+escapeJsStr(o.fornId)+'\',\''+escapeJsStr(o.id)+'\')" style="border:0;background:#1e3a8a;color:#fff;border-radius:9px;padding:9px 13px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;">📥 Lançar chegada</button>':'')+
+      '<button onclick="rvOCImprimir(\''+escapeJsStr(o.id)+'\')" title="Imprimir a ordem de compra" style="border:1px solid #cbd5e1;background:#fff;border-radius:9px;padding:9px 11px;font:inherit;font-size:13px;cursor:pointer;">🖨</button>'+
+      (ab?'<button onclick="rvOCFechar(\''+escapeJsStr(o.id)+'\')" style="border:1px solid #cbd5e1;background:#fff;color:#475569;border-radius:9px;padding:9px 11px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;">Encerrar / cancelar</button>':'')+'</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">'+(o.itens||[]).map(it=>{ const rec=_rvRecebidoOC(o.id,it.cod), q=Number(it.qtd)||0, ok=rec>=q;
+      return '<span style="font-size:12px;border-radius:8px;padding:4px 9px;background:'+(ok?'#dcfce7':'#f1f5f9')+';color:'+(ok?'#166534':'#334155')+';"><b>'+esc(it.cod)+'</b> '+esc(it.nome)+' · '+(rec>0?_rvN(rec)+' de ':'')+_rvN(q)+' pct</span>'; }).join('')+'</div></div>';
+}
+function rvMargem(d){ const c=_rvCfg(); _rvCfgGravar({margem:Math.max(0,Math.min(200,c.margem+d))}); }
+function rvJanela(v){ _rvCfgGravar({janela:Number(v)||28}); }
+
+/* ── janela genérica ── */
+function _rvModal(html, largura){
+  document.getElementById('rv-modal')?.remove();
+  const ov=document.createElement('div'); ov.id='rv-modal';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:18px 12px;overflow-y:auto;';
+  ov.innerHTML='<div style="background:#fff;border-radius:18px;max-width:'+(largura||760)+'px;width:100%;padding:20px 20px 18px;box-sizing:border-box;margin:auto;">'+html+'</div>';
+  document.body.appendChild(ov);
+}
+function rvFechar(){ document.getElementById('rv-modal')?.remove(); _rvF=null; _rvCad=null; renderPcp(); }
+const _rvIn='height:44px;border-radius:9px;border:1px solid #cbd5e1;font:inherit;font-size:15px;font-weight:700;padding:0 9px;box-sizing:border-box;text-align:right;';
+const _rvTit=(t,s)=>'<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;"><div style="flex:1;"><div style="font-size:19px;font-weight:900;color:#0f172a;">'+t+'</div>'+(s?'<div style="font-size:12.5px;color:#64748b;margin-top:3px;line-height:1.5;">'+s+'</div>':'')+'</div><button onclick="rvFechar()" aria-label="Fechar" style="border:0;background:#f1f5f9;border-radius:9px;width:38px;height:38px;font-size:20px;cursor:pointer;">×</button></div>';
+const _rvRodape=(txt,fn,cor)=>'<div style="display:flex;gap:8px;margin-top:16px;"><button onclick="rvFechar()" style="flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;border-radius:11px;padding:0 18px;height:50px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;">Cancelar</button><button id="rv-ok" onclick="'+fn+'" style="flex:1;border:0;background:'+(cor||'#065f46')+';color:#fff;border-radius:11px;height:50px;font:inherit;font-size:15.5px;font-weight:900;cursor:pointer;">'+txt+'</button></div>';
+/* a data escolhida vira o momento do lançamento: hoje = agora; outro dia = fim daquele dia */
+function _rvQuando(iso){ const h=new Date(), m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m || iso===_rvISO(h)) return {ts:Date.now(), data:_rvBR(h)}; const d=new Date(+m[1],+m[2]-1,+m[3],23,59,0,0); return {ts:d.getTime(), data:_rvBR(d)}; }
+
+/* ── ORDEM DE COMPRA ── */
+function rvOCNova(fornId){
+  const cfg=_rvCfg(), f=_rvForn(fornId); if(!f) return; const ciclo=_rvCiclo(f), V=_rvVendas();
+  _rvF={tipo:'oc', fornId, previsao:_rvISO(ciclo.a1), obs:'', itens:cfg.produtos.filter(p=>p.fornId===fornId).map(p=>{ const r=_rvRetrato(p,V,cfg,ciclo); return {cod:String(p.cod), nome:p.nome, est:r.est, sug:r.sug, qtd:r.sug, kgPct:Number(p.kgPct)||0, precoKg:Number(p.precoKg)||0}; })};
+  const esc=_rvEsc;
+  _rvModal(_rvTit('🧾 Nova ordem de compra · '+esc(f.nome), 'A quantidade já vem com a sugestão (cobre até '+_rvCurta(ciclo.a2)+', com '+_rvN(cfg.margem)+'% de margem). Ajuste o que quiser e o preço do kg. Ao confirmar, a ordem vai direto para o Rafael receber.')+
+    '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:640px;"><thead><tr>'+['Produto','Estoque','Sugestão','Pedir (pct)','kg / pct','Preço do kg','Total'].map((t,i)=>'<th style="padding:7px 6px;text-align:'+(i?'right':'left')+';font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;border-bottom:2px solid #e2e8f0;">'+t+'</th>').join('')+'</tr></thead><tbody>'+
+    _rvF.itens.map((it,i)=>'<tr><td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;"><b style="font-size:13.5px;">'+esc(it.nome)+'</b><span style="display:block;font-size:11px;color:#64748b;">cód '+esc(it.cod)+'</span></td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-weight:700;">'+(it.est==null?'?':_rvN(it.est))+'</td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;color:#d97706;font-weight:800;">'+_rvN(it.sug)+'</td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;"><input type="number" inputmode="numeric" min="0" step="1" value="'+(it.qtd||'')+'" placeholder="0" oninput="rvOCSet('+i+',\'qtd\',this.value)" aria-label="Pacotes de '+esc(it.nome)+'" style="'+_rvIn+'width:92px;border:2px solid #065f46;"></td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;"><input type="number" inputmode="decimal" min="0" step="any" value="'+(it.kgPct||'')+'" placeholder="0" oninput="rvOCSet('+i+',\'kgPct\',this.value)" aria-label="Quilos por pacote" style="'+_rvIn+'width:84px;"></td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;"><input type="number" inputmode="decimal" min="0" step="any" value="'+(it.precoKg||'')+'" placeholder="0,00" oninput="rvOCSet('+i+',\'precoKg\',this.value)" aria-label="Preço do quilo" style="'+_rvIn+'width:96px;"></td>'+
+      '<td id="rv-oc-t'+i+'" style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-weight:800;white-space:nowrap;"></td></tr>').join('')+
+    '</tbody></table></div>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:14px;">'+
+      '<label style="font-size:12px;font-weight:700;color:#475569;">Previsão de chegada<br><input type="date" value="'+_rvF.previsao+'" onchange="_rvF.previsao=this.value" style="'+_rvIn+'width:170px;text-align:left;margin-top:4px;"></label>'+
+      '<label style="flex:1 1 220px;font-size:12px;font-weight:700;color:#475569;">Observação (opcional)<br><input type="text" oninput="_rvF.obs=this.value" style="'+_rvIn+'width:100%;text-align:left;font-weight:500;margin-top:4px;"></label>'+
+      '<div style="text-align:right;"><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Total da ordem</div><div id="rv-oc-total" style="font-size:24px;font-weight:900;color:#065f46;"></div><div id="rv-oc-kg" style="font-size:12px;color:#64748b;"></div></div></div>'+
+    '<div id="rv-oc-aviso" style="font-size:12.5px;color:#b45309;margin-top:8px;"></div>'+
+    _rvRodape('✅ Confirmar a ordem e enviar ao Rafael','rvOCConfirmar()'), 900);
+  _rvOCTotais();
+}
+function rvOCSet(i, c, v){ if(!_rvF || !_rvF.itens[i]) return; _rvF.itens[i][c]=c==='qtd'?Math.max(0,Math.round(_rvNum(v))):Math.max(0,_rvNum(v)); _rvOCTotais(); }
+function _rvOCTotais(){ if(!_rvF) return; let tot=0, kg=0, semPreco=0;
+  _rvF.itens.forEach((it,i)=>{ const k=it.qtd*it.kgPct, t=k*it.precoKg; kg+=k; tot+=t; if(it.qtd>0 && !(t>0)) semPreco++; const el=document.getElementById('rv-oc-t'+i); if(el) el.textContent=it.qtd>0?(t>0?_fmtRS(t):'—'):''; });
+  const a=document.getElementById('rv-oc-total'), b=document.getElementById('rv-oc-kg'), c=document.getElementById('rv-oc-aviso');
+  if(a) a.textContent=_fmtRS(tot); if(b) b.textContent=_rvN(_rvF.itens.reduce((t,i)=>t+i.qtd,0))+' pacotes · '+_rvN(kg,1)+' kg';
+  if(c) c.textContent=semPreco?('⚠ '+semPreco+' produto(s) sem kg por pacote ou sem preço do kg: o valor deles fica zerado na ordem.'):''; }
+let _rvSalvando=false;
+async function rvOCConfirmar(){
+  const F=_rvF; if(!F || F.tipo!=='oc' || _rvSalvando) return; const f=_rvForn(F.fornId), its=F.itens.filter(i=>i.qtd>0);
+  if(!its.length){ alert('Informe a quantidade de pelo menos um produto.'); return; }
+  const prev=_rvQuando(F.previsao).data;
+  if(!confirm('Confirmar a ordem de compra para '+f.nome+'?\n\n'+its.map(i=>'• '+i.nome+': '+i.qtd+' pct').join('\n')+'\n\nPrevisão de chegada: '+prev+'\nEla vai para o Rafael receber.')) return;
+  _rvSalvando=true; const b=document.getElementById('rv-ok'); if(b){ b.disabled=true; b.textContent='Salvando…'; }
+  try{
+    const numero=await _cpNovoNumero();
+    const itens=its.map(i=>({cod:i.cod, nome:i.nome, qtd:i.qtd, kgPct:i.kgPct, kg:+(i.qtd*i.kgPct).toFixed(3), precoKg:i.precoKg, total:+(i.qtd*i.kgPct*i.precoKg).toFixed(2)}));
+    const totalRS=+itens.reduce((t,i)=>t+i.total,0).toFixed(2);
+    const ref=doc(collection(db,'revendaOC'));
+    const dadosOC={numero, fornId:f.id, fornecedorNome:f.nome, itens, totalRS, previsao:prev, obs:String(F.obs||'').trim(), status:'aberta', criadoEm:hoje(), criadoEm2:agora(), ts:Date.now(), por:_demAutor()};
+    await setDoc(ref,dadosOC);
+    if(!_rvOCs.some(o=>o.id===ref.id)) _rvOCs.unshift({id:ref.id, ...dadosOC});
+    await addDoc(collection(db,'requisicoes'),{pedidoId:'revenda:'+ref.id, origem:'revenda', revendaOcId:ref.id, numero, fornecedorNome:f.nome+' · REVENDA', previsaoEntrega:prev,
+      itens:itens.map(i=>({codigo:i.cod, nome:i.nome, qtd:i.qtd, unidade:'pct', kg:i.kg, kgPorUnidade:i.kgPct, precoKg:i.precoKg, total:i.total, obs:'', rec:0})),
+      status:'pendente', criadoEm:hoje(), criadoEm2:agora(), geradoPor:_demAutor()});
+    // o preço e o peso usados ficam como o último do cadastro
+    const cfg=_rvCfg(); await _rvCfgGravar({produtos:cfg.produtos.map(p=>{ const i=its.find(x=>_codEq(x.cod,p.cod)); return i?{...p, kgPct:i.kgPct||p.kgPct||0, precoKg:i.precoKg||p.precoKg||0}:p; })});
+    document.getElementById('rv-modal')?.remove(); _rvF=null; renderPcp();
+    if(confirm('✅ Ordem de compra #'+String(numero).padStart(4,'0')+' confirmada e enviada ao Rafael.\n\nQuer imprimir agora?')) rvOCImprimir(ref.id);
+  }catch(e){ alert('Não consegui salvar a ordem: '+((e&&e.message)||e)); if(b){ b.disabled=false; b.textContent='✅ Confirmar a ordem e enviar ao Rafael'; } }
+  _rvSalvando=false;
+}
+async function rvOCFechar(id){
+  const o=_rvOCs.find(x=>x.id===id); if(!o || o.status!=='aberta') return;
+  const teve=(o.itens||[]).some(i=>_rvRecebidoOC(o.id,i.cod)>0);
+  if(!confirm(teve?('Encerrar a OC #'+String(o.numero).padStart(4,'0')+'?\n\nO que ainda não chegou deixa de contar como "a caminho".'):('Cancelar a OC #'+String(o.numero).padStart(4,'0')+'?\n\nNada dela chegou. Ela sai dos pedidos a caminho e da lista do Rafael.'))) return;
+  try{
+    await updateDoc(doc(db,'revendaOC',id),{status:teve?'recebida':'cancelada', fechadoEm:agora(), fechadoPor:_demAutor()});
+    const req=_rvReqDaOC(o);
+    if(req && req.status!=='recebido' && !(req.itens||[]).some(i=>(Number(i.rec)||0)>0)) await updateDoc(doc(db,'requisicoes',req.firestoreId),{status:'cancelado', canceladoEm:agora(), canceladoPor:_demAutor(), motivoCancel:'ordem de revenda encerrada pela PCP'});
+  }catch(e){ alert('Não consegui encerrar: '+((e&&e.message)||e)); }
+}
+function rvOCImprimir(id){
+  const o=_rvOCs.find(x=>x.id===id); if(!o){ alert('Ordem não encontrada.'); return; } const esc=_rvEsc;
+  const kg=(o.itens||[]).reduce((t,i)=>t+(Number(i.kg)||0),0), pct=(o.itens||[]).reduce((t,i)=>t+(Number(i.qtd)||0),0);
+  _mcJanelaImprimir('Ordem de compra #'+String(o.numero||0).padStart(4,'0'),
+    '<div class="cab"><div><h1>Ordem de compra #'+String(o.numero||0).padStart(4,'0')+'</h1><div class="sub">Produtos de revenda · Panificadora Monte Castelo</div></div><div class="dir"><b>'+esc(o.fornecedorNome||'')+'</b><br>Emitida em '+esc(o.criadoEm2||o.criadoEm||'')+'<br>Por '+esc(o.por||'')+'</div></div>'+
+    '<div class="faixa"><span>Previsão de chegada: <b>'+esc(o.previsao||'—')+'</b></span><span>Situação: <b>'+(o.status==='aberta'?'a caminho':o.status)+'</b></span></div>'+
+    '<table><thead><tr><th>Cód</th><th>Produto</th><th class="n">Pacotes</th><th class="n">kg / pct</th><th class="n">Total kg</th><th class="n">Preço do kg</th><th class="n">Total</th></tr></thead><tbody>'+
+    (o.itens||[]).map(i=>'<tr><td>'+esc(i.cod)+'</td><td><b>'+esc(i.nome)+'</b></td><td class="n">'+_rvN(i.qtd)+'</td><td class="n">'+(Number(i.kgPct)?_rvN(i.kgPct,3):'—')+'</td><td class="n">'+(Number(i.kg)?_rvN(i.kg,2):'—')+'</td><td class="n">'+(Number(i.precoKg)?_fmtRS(i.precoKg):'—')+'</td><td class="n"><b>'+(Number(i.total)?_fmtRS(i.total):'—')+'</b></td></tr>').join('')+
+    '</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">'+_rvN(pct)+'</td><td></td><td class="n">'+_rvN(kg,2)+'</td><td></td><td class="n">'+_fmtRS(o.totalRS)+'</td></tr></tfoot></table>'+
+    (o.obs?'<p class="obs"><b>Observação:</b> '+esc(o.obs)+'</p>':'')+
+    '<div class="ass"><div>PCP</div><div>Recebimento</div></div>');
+}
+
+/* ── CHEGADA (nota) ── */
+function rvChegada(fornId, ocId){
+  const cfg=_rvCfg(), f=_rvForn(fornId); if(!f) return; const esc=_rvEsc;
+  const abertas=_rvOCAbertas(fornId); if(ocId==='' && abertas.length===1) ocId=abertas[0].id;      // só uma a caminho: já vem escolhida
+  const o=ocId?_rvOCs.find(x=>x.id===ocId):null, req=o?_rvReqDaOC(o):null;
+  const P=cfg.produtos.filter(p=>p.fornId===fornId);
+  _rvF={tipo:'chegada', fornId, ocId:o?o.id:'', data:_rvISO(new Date()), nf:'', itens:P.map(p=>{ const it=o?(o.itens||[]).find(i=>_codEq(i.cod,p.cod)):null, ped=it?Number(it.qtd)||0:0, ja=o?_rvRecebidoOC(o.id,p.cod):0;
+    const rit=req?(req.itens||[]).find(i=>_codEq(i.codigo,p.cod)):null, rafa=rit?Number(rit.rec)||0:0;
+    return {cod:String(p.cod), nome:p.nome, ped, ja, rafa, qtd:o?Math.max(0,(rafa>ja?rafa:ped)-ja):0}; })};
+  if(o) _rvF.itens.sort((a,b)=>(b.ped>0)-(a.ped>0));
+  _rvModal(_rvTit('📥 Lançar chegada · '+esc(f.nome), 'Informe o que chegou na nota. Entra no estoque na hora.')+
+    (abertas.length?'<label style="display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:12px;">Esta chegada é de qual ordem de compra?<br><select onchange="rvChegada(\''+escapeJsStr(fornId)+'\',this.value||\'-\')" style="width:100%;height:46px;border-radius:9px;border:1px solid #cbd5e1;font:inherit;font-size:14.5px;font-weight:700;padding:0 9px;margin-top:4px;">'+
+      abertas.map(x=>'<option value="'+esc(x.id)+'"'+(o&&o.id===x.id?' selected':'')+'>OC #'+String(x.numero).padStart(4,'0')+' · '+esc(x.criadoEm)+' · previsão '+esc(x.previsao||'—')+'</option>').join('')+'<option value="-"'+(o?'':' selected')+'>Sem ordem de compra (chegada avulsa)</option></select></label>':'<div style="font-size:12.5px;color:#64748b;margin-bottom:10px;">Não há ordem de compra a caminho deste fornecedor: a chegada entra como avulsa.</div>')+
+    '<table style="width:100%;border-collapse:collapse;"><thead><tr>'+['Produto'].concat(o?['Pedido','Já lançado']:[]).concat(['Chegou agora (pct)']).map((t,i)=>'<th style="padding:7px 6px;text-align:'+(i?'right':'left')+';font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;border-bottom:2px solid #e2e8f0;">'+t+'</th>').join('')+'</tr></thead><tbody>'+
+    _rvF.itens.map((it,i)=>'<tr style="'+(o&&!it.ped?'opacity:.55;':'')+'"><td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;"><b style="font-size:13.5px;">'+esc(it.nome)+'</b><span style="display:block;font-size:11px;color:#64748b;">cód '+esc(it.cod)+(it.rafa?' · Rafael registrou '+_rvN(it.rafa):'')+'</span></td>'+
+      (o?'<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-weight:700;">'+(it.ped?_rvN(it.ped):'—')+'</td><td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;color:#64748b;">'+(it.ja?_rvN(it.ja):'—')+'</td>':'')+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;"><input type="number" inputmode="numeric" min="0" step="1" value="'+(it.qtd||'')+'" placeholder="0" oninput="_rvF.itens['+i+'].qtd=Math.max(0,Math.round(Number(this.value)||0))" aria-label="Chegou de '+esc(it.nome)+'" style="'+_rvIn+'width:110px;border:2px solid #1e3a8a;"></td></tr>').join('')+'</tbody></table>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;">'+
+      '<label style="font-size:12px;font-weight:700;color:#475569;">Nº da nota<br><input type="text" oninput="_rvF.nf=this.value" placeholder="opcional" style="'+_rvIn+'width:170px;text-align:left;margin-top:4px;"></label>'+
+      '<label style="font-size:12px;font-weight:700;color:#475569;">Data da chegada<br><input type="date" value="'+_rvF.data+'" onchange="_rvF.data=this.value" style="'+_rvIn+'width:170px;text-align:left;margin-top:4px;"></label></div>'+
+    _rvRodape('📥 Lançar no estoque','rvChegadaSalvar()','#1e3a8a'), 720);
+}
+async function rvChegadaSalvar(){
+  const F=_rvF; if(!F || F.tipo!=='chegada' || _rvSalvando) return; const its=F.itens.filter(i=>i.qtd>0);
+  if(!its.length){ alert('Informe a quantidade que chegou de pelo menos um produto.'); return; }
+  _rvSalvando=true; const b=document.getElementById('rv-ok'); if(b){ b.disabled=true; b.textContent='Salvando…'; }
+  try{
+    const q=_rvQuando(F.data), lote='l'+Date.now().toString(36), f=_rvForn(F.fornId);
+    for(const i of its) await addDoc(collection(db,'revendaMov'),{tipo:'entrada', cod:i.cod, nome:i.nome, qtd:i.qtd, fornId:F.fornId, fornecedorNome:f?f.nome:'', ocId:F.ocId||'', nf:String(F.nf||'').trim(), lote, data:q.data, ts:q.ts, em:agora(), por:_demAutor()});
+    if(F.ocId){ const o=_rvOCs.find(x=>x.id===F.ocId);
+      if(o && (o.itens||[]).every(it=>{ const agoraQ=(its.find(x=>_codEq(x.cod,it.cod))||{}).qtd||0, jaQ=(F.itens.find(x=>_codEq(x.cod,it.cod))||{}).ja||0; return jaQ+agoraQ>=(Number(it.qtd)||0); }))
+        await updateDoc(doc(db,'revendaOC',o.id),{status:'recebida', fechadoEm:agora(), fechadoPor:_demAutor()}); }
+    document.getElementById('rv-modal')?.remove(); _rvF=null; renderPcp();
+  }catch(e){ alert('Não consegui lançar: '+((e&&e.message)||e)); if(b){ b.disabled=false; b.textContent='📥 Lançar no estoque'; } }
+  _rvSalvando=false;
+}
+
+/* ── CONTAGEM / ESTOQUE INICIAL ── */
+function rvContagem(fornId){
+  const cfg=_rvCfg(), f=_rvForn(fornId); if(!f) return; const esc=_rvEsc, ciclo=_rvCiclo(f), V=_rvVendas();
+  _rvF={tipo:'contagem', fornId, data:_rvISO(new Date()), itens:cfg.produtos.filter(p=>p.fornId===fornId).map(p=>({cod:String(p.cod), nome:p.nome, est:_rvRetrato(p,V,cfg,ciclo).est, qtd:''}))};
+  _rvModal(_rvTit('📋 Contagem / estoque inicial · '+esc(f.nome), 'Digite o que tem em casa. O estoque do produto passa a partir desse número; deixe em branco o que não contou.')+
+    '<table style="width:100%;border-collapse:collapse;"><thead><tr>'+['Produto','No sistema','Contado (pct)'].map((t,i)=>'<th style="padding:7px 6px;text-align:'+(i?'right':'left')+';font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;border-bottom:2px solid #e2e8f0;">'+t+'</th>').join('')+'</tr></thead><tbody>'+
+    _rvF.itens.map((it,i)=>'<tr><td style="padding:7px 6px;border-bottom:1px solid #f1f5f9;"><b style="font-size:13.5px;">'+esc(it.nome)+'</b><span style="display:block;font-size:11px;color:#64748b;">cód '+esc(it.cod)+'</span></td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-weight:700;color:'+(it.est==null?'#7c3aed':'#334155')+';">'+(it.est==null?'sem estoque inicial':_rvN(it.est))+'</td>'+
+      '<td style="padding:7px 6px;text-align:right;border-bottom:1px solid #f1f5f9;"><input type="number" inputmode="numeric" min="0" step="1" placeholder="—" oninput="_rvF.itens['+i+'].qtd=this.value" aria-label="Contado de '+esc(it.nome)+'" style="'+_rvIn+'width:120px;border:2px solid #475569;"></td></tr>').join('')+'</tbody></table>'+
+    '<label style="display:block;font-size:12px;font-weight:700;color:#475569;margin-top:14px;">Data da contagem<br><input type="date" value="'+_rvF.data+'" onchange="_rvF.data=this.value" style="'+_rvIn+'width:170px;text-align:left;margin-top:4px;"></label>'+
+    _rvRodape('💾 Salvar a contagem','rvContagemSalvar()','#475569'), 640);
+}
+async function rvContagemSalvar(){
+  const F=_rvF; if(!F || F.tipo!=='contagem' || _rvSalvando) return; const its=F.itens.filter(i=>String(i.qtd).trim()!=='');
+  if(!its.length){ alert('Digite a quantidade contada de pelo menos um produto.'); return; }
+  _rvSalvando=true;
+  try{ const q=_rvQuando(F.data);
+    for(const i of its){ const n=Math.max(0,Math.round(_rvNum(i.qtd))); await addDoc(collection(db,'revendaMov'),{tipo:i.est==null?'inicial':'ajuste', cod:i.cod, nome:i.nome, qtd:n, antes:i.est, fornId:F.fornId, data:q.data, ts:q.ts, em:agora(), por:_demAutor()}); }
+    document.getElementById('rv-modal')?.remove(); _rvF=null; renderPcp();
+  }catch(e){ alert('Não consegui salvar: '+((e&&e.message)||e)); }
+  _rvSalvando=false;
+}
+
+/* ── DETALHE DO PRODUTO ── */
+function rvDetalhe(cod){
+  const cfg=_rvCfg(), p=_rvProd(cod); if(!p) return; const f=_rvForn(p.fornId)||{nome:''}, ciclo=_rvCiclo(f), r=_rvRetrato(p,_rvVendas(),cfg,ciclo), esc=_rvEsc, s=RV_ST[r.st];
+  const kpi=(v,t,c)=>'<div style="flex:1 1 120px;background:#f8fafc;border-radius:11px;padding:10px 12px;border-bottom:4px solid '+(c||'#cbd5e1')+';"><div style="font-size:21px;font-weight:900;color:#0f172a;line-height:1.1;">'+v+'</div><div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;margin-top:3px;">'+t+'</div></div>';
+  // venda por dia, últimos 14 dias
+  const dias=[]; for(let i=13;i>=0;i--){ const d=_rvMais(ciclo.h,-i), a=d.getTime(), b=a+86400000; dias.push({d, q:r.vendas.filter(v=>v.t>=a && v.t<b).reduce((t,v)=>t+v.qtd,0)}); }
+  const mx=Math.max(1,...dias.map(x=>x.q));
+  const movs=_rvMov.filter(m=>_codEq(m.cod,p.cod)).slice().reverse().slice(0,25);
+  const linhas=movs.map(m=>({t:m.ts||0, h:'<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid #f1f5f9;font-size:13px;"><span style="flex:0 0 84px;color:#64748b;">'+esc(m.data||'')+'</span><span style="flex:1;min-width:0;">'+(m.tipo==='entrada'?'📥 Chegada'+(m.nf?' · NF '+esc(m.nf):'')+(m.ocId?' · OC #'+String((_rvOCs.find(o=>o.id===m.ocId)||{}).numero||0).padStart(4,'0'):''):(m.tipo==='inicial'?'📋 Estoque inicial':'📋 Contagem'+(m.antes!=null?' (sistema dizia '+_rvN(m.antes)+')':'')))+' <span style="color:#94a3b8;">· '+esc(m.por||'')+'</span></span><b style="color:'+(m.tipo==='entrada'?'#1e3a8a':'#0f172a')+';">'+(m.tipo==='entrada'?'+':'= ')+_rvN(m.qtd)+'</b>'+
+      '<button onclick="rvMovExcluir(\''+escapeJsStr(m.id)+'\',\''+escapeJsStr(p.cod)+'\')" title="Excluir este lançamento" style="border:1px solid #fca5a5;background:#fff;color:#b91c1c;border-radius:7px;padding:4px 8px;font-size:12px;cursor:pointer;">🗑</button></div>'}));
+  const porCar={}; r.vendas.forEach(v=>{ const k=v.carreg+'|'+_rvBR(new Date(v.t)); (porCar[k]=porCar[k]||{t:v.t, n:v.carreg, q:0, ab:v.aberto}).q+=v.qtd; });
+  Object.values(porCar).sort((a,b)=>b.t-a.t).slice(0,20).forEach(c=>linhas.push({t:c.t, h:'<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid #f1f5f9;font-size:13px;"><span style="flex:0 0 84px;color:#64748b;">'+_rvBR(new Date(c.t))+'</span><span style="flex:1;min-width:0;">🚚 '+esc(c.n)+(c.ab?' <em style="color:#d97706;">(em andamento)</em>':'')+'</span><b style="color:#dc2626;">−'+_rvN(c.q)+'</b><span style="width:34px;"></span></div>'}));
+  _rvModal(_rvTit(esc(p.nome), 'cód '+esc(p.cod)+' · '+esc(f.nome)+' · <b style="color:'+s[0]+';">'+s[1]+'</b>')+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;">'+kpi(r.est==null?'?':_rvN(r.est),'estoque (pct)',s[0])+kpi(r.pend?'+'+_rvN(r.pend):'0','a caminho','#1e3a8a')+kpi(_rvN(r.mSem,1),'venda / semana','#0f766e')+kpi(r.cobDias==null?'—':_rvN(r.cobDias)+' d','dura'+(r.acaba?' até '+_rvCurta(r.acaba):''),s[0])+kpi(_rvN(r.sug),'pedir agora','#d97706')+'</div>'+
+    '<div style="font-size:12px;color:#64748b;margin:8px 2px 0;line-height:1.5;">Média de '+_rvN(r.mDia,1)+' pct por dia ('+_rvN(r.vend)+' pct em '+r.diasHist+' dias). Até '+_rvCurta(ciclo.a2)+' ('+ciclo.ateA2+' dias) o consumo previsto com '+_rvN(cfg.margem)+'% de margem é '+_rvN(Math.ceil(r.precA2))+' pct.'+(r.base?' Estoque contado em '+esc(r.base.data)+': '+_rvN(r.base.qtd)+' · chegou '+_rvN(r.ent)+' · saiu '+_rvN(r.sai)+'.':'')+'</div>'+
+    '<div style="font-size:12px;font-weight:800;color:#334155;text-transform:uppercase;margin:16px 0 6px;">Saída por dia · últimos 14 dias</div>'+
+    '<div style="display:flex;gap:4px;align-items:flex-end;height:92px;">'+dias.map(x=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;" title="'+_rvBR(x.d)+': '+x.q+' pct"><span style="font-size:10px;font-weight:700;color:#334155;">'+(x.q||'')+'</span><span style="display:block;width:100%;height:'+Math.round(x.q/mx*62)+'px;min-height:2px;background:'+(x.q?'#0f766e':'#e2e8f0')+';border-radius:4px 4px 0 0;"></span><span style="font-size:9.5px;color:#94a3b8;margin-top:2px;">'+String(x.d.getDate()).padStart(2,'0')+'</span></div>').join('')+'</div>'+
+    '<div style="font-size:12px;font-weight:800;color:#334155;text-transform:uppercase;margin:16px 0 2px;">Movimentos</div>'+
+    (linhas.length?linhas.sort((a,b)=>b.t-a.t).map(x=>x.h).join(''):'<div style="font-size:13px;color:#64748b;padding:8px 0;">Nenhum movimento ainda.</div>')+
+    '<div style="margin-top:16px;"><button onclick="rvFechar()" style="width:100%;border:0;background:#0f172a;color:#fff;border-radius:11px;height:48px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;">Fechar</button></div>', 720);
+}
+async function rvMovExcluir(id, cod){
+  const m=_rvMov.find(x=>x.id===id); if(!m) return;
+  if(!confirm('Excluir este lançamento?\n\n'+(m.tipo==='entrada'?'Chegada':'Contagem')+' de '+m.qtd+' pct em '+(m.data||'')+'\n\nO estoque é recalculado sem ele.')) return;
+  try{ await deleteDoc(doc(db,'revendaMov',id)); _rvMov=_rvMov.filter(x=>x.id!==id); rvDetalhe(cod); }catch(e){ alert('Não consegui excluir: '+((e&&e.message)||e)); }
+}
+
+/* ── CADASTRO: fornecedores e produtos ── */
+function rvCadastro(){ const c=_rvCfg(); _rvCad={fornecedores:JSON.parse(JSON.stringify(c.fornecedores)), produtos:JSON.parse(JSON.stringify(c.produtos))}; _rvCadPintar(); }
+function _rvCadPintar(){
+  const C=_rvCad; if(!C) return; const esc=_rvEsc, selDia=(v,fn)=>'<select onchange="'+fn+'" style="width:auto;height:40px;border-radius:8px;border:1px solid #cbd5e1;font:inherit;font-size:13.5px;padding:0 6px;">'+RV_DIAS.map((d,i)=>'<option value="'+i+'"'+(Number(v)===i?' selected':'')+'>'+d+'</option>').join('')+'</select>';
+  const inp=(v,fn,w,ph,al)=>'<input value="'+esc(v==null||v===0?'':v)+'" placeholder="'+(ph||'')+'" oninput="'+fn+'" style="'+_rvIn+'height:40px;font-size:14px;width:'+w+';text-align:'+(al||'right')+';">';
+  _rvModal(_rvTit('⚙️ Cadastro da revenda', 'Fornecedores, o dia limite do pedido e o dia da chegada, e os produtos de cada um. O kg por pacote e o preço do kg servem para o valor da ordem de compra; pacotes por caixa arredonda a sugestão para caixa fechada.')+
+    C.fornecedores.map((f,fi)=>'<div style="border:1px solid #cbd5e1;border-radius:13px;padding:12px;margin-bottom:12px;">'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">'+inp(f.nome,'_rvCad.fornecedores['+fi+'].nome=this.value','200px','Nome do fornecedor','left')+
+        '<span style="font-size:12.5px;font-weight:700;color:#475569;">pedir até</span>'+selDia(f.diaPedido==null?5:f.diaPedido,'_rvCad.fornecedores['+fi+'].diaPedido=Number(this.value)')+
+        '<span style="font-size:12.5px;font-weight:700;color:#475569;">chega na</span>'+selDia(f.diaChegada==null?4:f.diaChegada,'_rvCad.fornecedores['+fi+'].diaChegada=Number(this.value)')+
+        '<span style="flex:1;"></span><button onclick="rvCadFornTirar('+fi+')" style="border:1px solid #fca5a5;background:#fff;color:#b91c1c;border-radius:8px;padding:8px 10px;font:inherit;font-size:12.5px;cursor:pointer;">Excluir fornecedor</button></div>'+
+      '<div style="display:grid;grid-template-columns:70px 1fr 84px 92px 84px 36px;gap:6px;align-items:center;font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;"><span>Cód</span><span>Produto</span><span style="text-align:right;">kg / pct</span><span style="text-align:right;">Preço kg</span><span style="text-align:right;">Pct / cx</span><span></span>'+
+      C.produtos.map((p,pi)=>p.fornId!==f.id?'':inp(p.cod,'rvCadCod('+pi+',this.value)','100%','cód','left')+'<input id="rv-cad-n'+pi+'" value="'+esc(p.nome)+'" placeholder="Nome do produto" oninput="_rvCad.produtos['+pi+'].nome=this.value" style="'+_rvIn+'height:40px;font-size:14px;width:100%;text-align:left;">'+
+        inp(p.kgPct,'_rvCad.produtos['+pi+'].kgPct=this.value','100%','0')+inp(p.precoKg,'_rvCad.produtos['+pi+'].precoKg=this.value','100%','0,00')+inp(p.pctCx,'_rvCad.produtos['+pi+'].pctCx=this.value','100%','—')+
+        '<button onclick="rvCadProdTirar('+pi+')" aria-label="Tirar o produto" style="border:0;background:none;color:#b91c1c;font-size:20px;cursor:pointer;">×</button>').join('')+'</div>'+
+      '<button onclick="rvCadProdNovo(\''+escapeJsStr(f.id)+'\')" style="margin-top:10px;border:1px dashed #065f46;background:#fff;color:#065f46;border-radius:9px;padding:9px 12px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;">＋ Produto</button></div>').join('')+
+    '<button onclick="rvCadFornNovo()" style="border:1px dashed #1e3a8a;background:#fff;color:#1e3a8a;border-radius:10px;padding:11px 14px;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;">＋ Fornecedor</button>'+
+    _rvRodape('💾 Salvar o cadastro','rvCadSalvar()'), 860);
+}
+function rvCadCod(pi, v){ const p=_rvCad.produtos[pi]; p.cod=String(v).trim(); if(!String(p.nome||'').trim()){ let a=null; try{ a=_carregAcharProduto(p.cod); }catch(e){} if(a && a.nome){ p.nome=a.nome; const el=document.getElementById('rv-cad-n'+pi); if(el) el.value=a.nome; } } }
+function rvCadProdNovo(fornId){ _rvCad.produtos.push({cod:'', nome:'', fornId, kgPct:0, precoKg:0, pctCx:0}); _rvCadPintar(); }
+function rvCadProdTirar(pi){ _rvCad.produtos.splice(pi,1); _rvCadPintar(); }
+function rvCadFornNovo(){ _rvCad.fornecedores.push({id:'f'+Date.now().toString(36), nome:'', diaPedido:5, diaChegada:4}); _rvCadPintar(); }
+function rvCadFornTirar(fi){ const f=_rvCad.fornecedores[fi]; if(!confirm('Excluir o fornecedor '+(f.nome||'')+' e os produtos dele do cadastro?\n\nOs movimentos e as ordens já lançadas não são apagados.')) return; _rvCad.produtos=_rvCad.produtos.filter(p=>p.fornId!==f.id); _rvCad.fornecedores.splice(fi,1); _rvCadPintar(); }
+async function rvCadSalvar(){
+  const C=_rvCad; if(!C) return;
+  const forn=C.fornecedores.map(f=>({...f, nome:String(f.nome||'').trim()})).filter(f=>f.nome);
+  const prods=C.produtos.map(p=>({cod:String(p.cod||'').trim(), nome:String(p.nome||'').trim(), fornId:p.fornId, kgPct:_rvNum(p.kgPct), precoKg:_rvNum(p.precoKg), pctCx:Math.round(_rvNum(p.pctCx))})).filter(p=>p.cod && p.nome && forn.some(f=>f.id===p.fornId));
+  const rep=prods.find((p,i)=>prods.findIndex(x=>_codEq(x.cod,p.cod))!==i); if(rep){ alert('O código '+rep.cod+' aparece duas vezes. Cada produto fica em um fornecedor só.'); return; }
+  document.getElementById('rv-modal')?.remove(); _rvCad=null; await _rvCfgGravar({fornecedores:forn, produtos:prods});
+}
+Object.assign(window,{rvMargem, rvJanela, rvFechar, rvOCNova, rvOCSet, rvOCConfirmar, rvOCFechar, rvOCImprimir, rvChegada, rvChegadaSalvar, rvContagem, rvContagemSalvar, rvDetalhe, rvMovExcluir, rvCadastro, rvCadCod, rvCadProdNovo, rvCadProdTirar, rvCadFornNovo, rvCadFornTirar, rvCadSalvar});
+
+/* janela de impressão padrão (logo, barra de imprimir e estilo de tabela) */
+function _mcJanelaImprimir(titulo, corpo, cssExtra){
+  const w=window.open('','_blank'); if(!w){ alert('O navegador bloqueou a nova janela. Libere os pop-ups deste site para imprimir.'); return; }
+  let logo=''; try{ const lg=document.querySelector('.mc-brand-logo'); const bg=lg?getComputedStyle(lg).backgroundImage:''; if(bg && bg!=='none') logo=bg; }catch(e){}
+  w.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>'+_rvEsc(titulo)+'</title><style>'+
+    '*{box-sizing:border-box;}body{font-family:Inter,Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:22px 26px 30px;font-size:12.5px;}'+
+    '.barra{position:sticky;top:0;background:#0f172a;margin:-22px -26px 18px;padding:10px 26px;display:flex;gap:10px;align-items:center;}.barra button{border:0;background:#f6c945;color:#3b2f00;border-radius:8px;padding:9px 16px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;}.barra span{color:#cbd5e1;font-size:12px;}'+
+    '.cab{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:3px solid #0f172a;padding-bottom:10px;margin-bottom:12px;}.cab h1{margin:0;font-size:21px;}.cab .sub{color:#475569;font-size:12px;margin-top:3px;}.cab .dir{text-align:right;font-size:12px;line-height:1.5;color:#334155;}'+
+    '.logo{width:92px;height:46px;background:'+(logo||'none')+' center/contain no-repeat;flex:0 0 92px;}'+
+    '.faixa{display:flex;gap:22px;flex-wrap:wrap;background:#f1f5f9;border-radius:8px;padding:8px 12px;margin-bottom:12px;}'+
+    'table{width:100%;border-collapse:collapse;}th{background:#0f172a;color:#fff;text-align:left;padding:6px 8px;font-size:10.5px;text-transform:uppercase;letter-spacing:.03em;}td{padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top;}.n{text-align:right;white-space:nowrap;}tfoot td{font-weight:800;border-top:2px solid #0f172a;border-bottom:0;background:#f8fafc;}'+
+    '.obs{margin-top:12px;}.ass{display:flex;gap:40px;margin-top:54px;}.ass div{flex:1;border-top:1px solid #0f172a;padding-top:5px;text-align:center;font-size:11.5px;color:#475569;}'+
+    (cssExtra||'')+'@media print{.barra{display:none;}body{padding:0;}@page{margin:12mm;}}</style></head><body>'+
+    '<div class="barra"><button onclick="window.print()">🖨 Imprimir / salvar em PDF</button><span>Na janela de impressão, escolha “Salvar como PDF” para gerar o arquivo.</span></div>'+corpo+'</body></html>');
+  w.document.close();
+}
+Object.defineProperty(window,'_rvF',{get:()=>_rvF, configurable:true});
+Object.defineProperty(window,'_rvCad',{get:()=>_rvCad, configurable:true});
+
+/* ── QUADRA: imprimir todas as receitas (kits) ── */
+function kitsImprimir(){
+  const esc=_rvEsc, nomes=Object.keys(QUADRA_KITS_RECEITAS).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  if(!nomes.length){ alert('Não há kits cadastrados.'); return; }
+  const blocos=nomes.map(nk=>{ const r=QUADRA_KITS_RECEITAS[nk]||{}, ing=r.ingredientes||[], tot=Number(r.totalKg)||ing.reduce((t,i)=>t+(Number(i.qtd)||0),0);
+    const prods=QUADRA_PRODUTOS.filter(p=>p.kit && String(p.kit).toLowerCase()===nk.toLowerCase()).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+    return '<section class="kit"><div class="kt"><h2>'+esc(nk)+'</h2><span>'+ing.length+' ingrediente(s) · <b>'+_rvN(tot,3)+' kg</b> por kit · '+prods.length+' produto(s)</span></div>'+
+      '<div class="cols"><div><table><thead><tr><th>Ingrediente</th><th class="n">Cód. MP</th><th class="n">kg</th><th class="n">%</th></tr></thead><tbody>'+
+        (ing.length?ing.map(i=>'<tr><td><b>'+esc(i.nome||'')+'</b></td><td class="n">'+esc(i.mpCodigo||'—')+'</td><td class="n">'+_rvN(i.qtd,3)+'</td><td class="n">'+(tot>0?_rvN((Number(i.qtd)||0)/tot*100,1)+'%':'')+'</td></tr>').join(''):'<tr><td colspan="4" class="vz">Sem ingredientes cadastrados.</td></tr>')+
+        '</tbody><tfoot><tr><td colspan="2">Total do kit</td><td class="n">'+_rvN(tot,3)+'</td><td class="n">100%</td></tr></tfoot></table></div>'+
+      '<div><table><thead><tr><th>Cód</th><th>Produto feito com este kit</th><th class="n">kg / pct</th><th class="n">Un / pct</th><th class="n">Massa (g)</th></tr></thead><tbody>'+
+        (prods.length?prods.map(p=>'<tr><td>'+esc(p.cod||'—')+'</td><td>'+esc(p.nome)+'</td><td class="n">'+(Number(p.kgPacote)?_rvN(p.kgPacote,3):'—')+'</td><td class="n">'+(Number(p.qtdPct)?_rvN(p.qtdPct):'—')+'</td><td class="n">'+(Number(p.grMassa)?_rvN(p.grMassa):'—')+'</td></tr>').join(''):'<tr><td colspan="5" class="vz">Nenhum produto ligado a este kit.</td></tr>')+
+        '</tbody></table></div></div></section>'; }).join('');
+  _mcJanelaImprimir('Receitas da Quadra',
+    '<div class="cab"><div style="display:flex;gap:14px;align-items:center;"><div class="logo"></div><div><h1>Receitas da Quadra · kits</h1><div class="sub">'+nomes.length+' kit(s) · quantidades para 1 kit</div></div></div><div class="dir">Emitido em '+agora()+'<br>Por '+esc(_demAutor())+'</div></div>'+blocos,
+    '.kit{break-inside:avoid;page-break-inside:avoid;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:14px;overflow:hidden;}.kt{background:#fef3c7;padding:9px 12px;display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;border-bottom:1px solid #fcd34d;}.kt h2{margin:0;font-size:16px;color:#78350f;}.kt span{font-size:12px;color:#78350f;}'+
+    '.cols{display:grid;grid-template-columns:1fr 1.15fr;gap:0;}.cols>div{padding:8px 10px;}.cols>div+div{border-left:1px solid #e2e8f0;}.kit th{background:#334155;}.vz{color:#94a3b8;font-style:italic;}@media (max-width:700px){.cols{grid-template-columns:1fr;}}');
+}
+window.kitsImprimir=kitsImprimir;
+
 function pcpSet(c, v){ _pcp[c]=v; if(c==='aba') _pcp.prod=''; renderPcp(c==='busca'); if(c==='prod'){ const e=document.querySelector('#s-pcp [data-rola]'); if(e) e.scrollTop=0; } }
 Object.assign(window,{pcpAbrir, pcpSet});
 const _pcpChave=n=>_normNome(n||'');
@@ -10502,9 +10915,9 @@ function renderPcp(soLista){
   const el=document.getElementById('pcp-content'); if(!el) return; const esc=_pcpEsc;
   if(soLista){ const l=document.getElementById('pcp-lista'); if(l){ l.innerHTML=_pcpListaProdutos(); return; } }
   const aba=(k,r)=>'<button onclick="pcpSet(\'aba\',\''+k+'\')" style="flex:1;padding:11px 6px;border-radius:10px;border:0;font:inherit;font-size:14px;font-weight:800;cursor:pointer;white-space:nowrap;background:'+(_pcp.aba===k?'#0f172a':'transparent')+';color:'+(_pcp.aba===k?'#fff':'#475569')+';">'+r+'</button>';
-  let h='<div style="display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:5px;overflow-x:auto;">'+aba('produtos','📦 Produtos')+aba('class','🎨 Classificação')+aba('maquinas','⚙️ Máquinas ('+_pcpCfg().maquinas.length+')')+aba('cfg','🛠 Faixas e etapas')+'</div>';
+  let h='<div style="display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid #cbd5e1;border-radius:13px;padding:5px;overflow-x:auto;">'+aba('produtos','📦 Produtos')+aba('revenda','🛒 Revenda')+aba('class','🎨 Classificação')+aba('maquinas','⚙️ Máquinas ('+_pcpCfg().maquinas.length+')')+aba('cfg','🛠 Faixas e etapas')+'</div>';
   if(!_pcpPronto){ el.innerHTML=h+'<div class="card" style="text-align:center;padding:26px;color:var(--text-secondary);">Carregando…</div>'; return; }
-  if(_pcp.aba==='class') h+=_pcpTelaClass(); else if(_pcp.aba==='maquinas') h+=_pcpTelaMaquinas(); else if(_pcp.aba==='cfg') h+=_pcpTelaCfg(); else if(_pcp.prod) h+=_pcpTelaProduto(_pcp.prod);
+  if(_pcp.aba==='revenda') h+=_rvTela(); else if(_pcp.aba==='class') h+=_pcpTelaClass(); else if(_pcp.aba==='maquinas') h+=_pcpTelaMaquinas(); else if(_pcp.aba==='cfg') h+=_pcpTelaCfg(); else if(_pcp.prod) h+=_pcpTelaProduto(_pcp.prod);
   else { const P=_pcpProdutos(), R=P.map(p=>_pcpResumo(p.nome)), com=R.filter(r=>r.n).length;
     const kpi=(v,r,cor)=>'<div style="flex:1;min-width:130px;background:#fff;border-radius:12px;padding:11px 14px;border-bottom:4px solid '+cor+';box-shadow:0 1px 3px rgba(15,23,42,.08);"><div style="font-size:22px;font-weight:900;color:'+cor+';line-height:1.1;">'+v+'</div><div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-top:3px;">'+r+'</div></div>';
     h+='<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);border-radius:16px;padding:16px 18px;margin-bottom:12px;color:#fff;"><div style="font-size:18px;font-weight:900;">Análise de produtos · tempo, pessoas e máquinas</div><div style="font-size:12.5px;color:#cbd5e1;margin-top:4px;line-height:1.5;">Escolha um produto e registre uma medição: quanto foi produzido, em quanto tempo e com quantas pessoas. O app traz tudo para <b style="color:#fff;">minutos por '+PCP_BASE+' pacotes</b> e classifica pela faixa de tempo.</div></div>'+
@@ -23717,6 +24130,7 @@ onSnapshot(collection(db,'requisicoes'), snap=>{
     if(t==='s-req-rafael') renderReqRafael();
     if(t==='s-req-admin') renderReqAdmin();
     _reqAtualizarBadge();
+    if(typeof window._rvRedesenhar==='function') window._rvRedesenhar();
   }catch(e){console.error('requisicoes snap',e);}
 });
 function _reqPendentes(){ return requisicoes.filter(r=>r.status!=='recebido' && r.status!=='cancelado'); }
@@ -25671,6 +26085,7 @@ onSnapshot(collection(db,'carregamentos'), snap=>{
     if(t==='s-carreg') renderCarreg();
     _carregAtualizarBadge();
     _cpSincronizar();
+    if(typeof window._rvRedesenhar==='function') window._rvRedesenhar();
   }catch(e){ console.error('carreg snap',e); }
 });
 /* ═══════════ CARREGAMENTO POR PEDIDO (16/12/2026) ═══════════════════
