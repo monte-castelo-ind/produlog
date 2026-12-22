@@ -5905,7 +5905,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='18/12/2026 · 81';
+  var VERSAO='22/12/2026 · 82';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -43041,7 +43041,7 @@ function retRenderVal(){
           '<div style="font-size:11px;color:var(--text-muted);white-space:nowrap;">'+(r.validadoEm||r.criadoEm||'')+'</div></div>'+
         '<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">'+retResumoDestinos(r)+'</div></div>').join('');
   }
-  el.innerHTML=h;
+  _retPor(el,'val',h);
 }
 window.retRenderVal=retRenderVal;
 
@@ -43305,6 +43305,82 @@ async function retFinalizarValidacao(){
 }
 window.retFinalizarValidacao=retFinalizarValidacao;
 
+/* ── BUSCA POR PRODUTO NOS RETORNOS PENDENTES (22/12/2026) ───────
+   No topo das duas telas (carregamento e confeitaria). Digitou o
+   produto, a lista vira: em quais retornos ainda pendentes ele está,
+   de qual cliente, quantos pacotes e quantos ainda sem destino.
+   Procura pelo nome (qualquer parte, sem acento) ou pelo código. */
+let _retBusca='';
+function retBuscar(v){ _retBusca=String(v||''); retRenderAtual(); }
+function retBuscaLimpar(){ _retBusca=''; document.querySelectorAll('.ret-busca-in').forEach(i=>{ i.value=''; }); retRenderAtual(); }
+window.retBuscar=retBuscar; window.retBuscaLimpar=retBuscaLimpar;
+function _retBate(it, termos, qCod){
+  const n=_normNome(it.nome||''), c=String(it.cod||'');
+  if(qCod && (c===qCod || c.replace(/^0+/,'')===qCod.replace(/^0+/,''))) return true;
+  return termos.length>0 && termos.every(t=>n.indexOf(t)>=0);
+}
+function _retBuscaAchar(q){
+  const termos=_normNome(q).split(/\s+/).filter(Boolean), qCod=/^\d+$/.test(q.trim())?q.trim():'';
+  const achados=[];
+  retAguardando().slice().sort((a,b)=>(a.ts||0)-(b.ts||0)).forEach(r=>{
+    const its=(r.itens||[]).filter(it=>_retBate(it, termos, qCod));
+    if(its.length) achados.push({r, its});
+  });
+  return achados;
+}
+function _retBuscaHtml(q){
+  const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const A=_retBuscaAchar(q);
+  if(!A.length){
+    // não está em nenhum pendente: avisa se existe nos já resolvidos, para a pessoa não achar que digitou errado
+    const termos=_normNome(q).split(/\s+/).filter(Boolean), qCod=/^\d+$/.test(q.trim())?q.trim():'';
+    const nRes=retValidados().filter(r=>(r.itens||[]).some(it=>_retBate(it, termos, qCod))).length;
+    return '<div style="background:var(--bg-primary);border:1px solid var(--border);border-radius:12px;padding:24px;text-align:center;">'+
+      '<div style="font-size:34px;">🔎</div><div style="font-size:15px;font-weight:800;margin-top:6px;">Nenhum retorno pendente com “'+esc(q)+'”</div>'+
+      '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:5px;">'+(nRes?('Esse produto aparece em '+nRes+' retorno(s) já resolvido(s). Veja no histórico (📚).'):'Confira o nome ou tente pelo código do produto.')+'</div></div>';
+  }
+  // total por produto (a busca pode pegar mais de um, ex.: "doguinho" e "mini doguinho")
+  const porProd={}; let pct=0, resta=0;
+  A.forEach(x=>x.its.forEach(it=>{ const k=String(it.cod||'')+'|'+_normNome(it.nome||''); const o=porProd[k]||(porProd[k]={cod:it.cod, nome:it.nome, pct:0, resta:0, n:0});
+    const p=Number(it.pacotes)||0, f=retItemResta(it); o.pct+=p; o.resta+=f; o.n++; pct+=p; resta+=f; }));
+  const prods=Object.values(porProd).sort((a,b)=>b.pct-a.pct);
+  let h='<div class="card" style="margin-bottom:12px;background:#eff6ff;border:1px solid #bfdbfe;" id="ret-busca-resumo">'+
+    '<div style="font-size:15px;font-weight:800;color:#1e3a8a;">🔎 “'+esc(q)+'” está em '+A.length+' retorno(s) pendente(s)</div>'+
+    '<div style="font-size:12.5px;color:#1e3a8a;margin-top:3px;">'+pct+' pacote(s) no total'+(resta?(' · <b style="color:#b45309;">'+resta+' ainda sem destino</b>'):' · todos já com destino marcado')+'</div>'+
+    (prods.length>1?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">'+prods.map(p=>'<span style="font-size:12px;background:#fff;border:1px solid #bfdbfe;border-radius:8px;padding:4px 9px;color:#1e3a8a;"><b>'+esc(p.cod||'—')+'</b> '+esc(p.nome)+' · '+p.pct+' pct em '+p.n+' retorno(s)</span>').join('')+'</div>':'')+
+    '</div>';
+  h+=A.map(x=>{ const r=x.r, dias=retDiasParado(r), cor=dias>=3?'#dc2626':'#d97706';
+    return '<div onclick="retAbrirDetalhe(\''+r.firestoreId+'\')" class="card ret-achado" style="cursor:pointer;margin-bottom:8px;border-left:4px solid '+cor+';">'+
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'+
+        '<div style="flex:1;min-width:0;"><div style="font-size:16px;font-weight:800;">'+esc(r.cliente||'—')+'</div>'+
+          '<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">'+esc(r.motivo||'')+'</div></div>'+
+        '<div style="text-align:right;white-space:nowrap;"><div style="font-size:11px;font-weight:800;color:'+cor+';">'+(dias===0?'hoje':(dias===1?'ontem':'há '+dias+' dias'))+'</div>'+
+          '<div style="font-size:10px;color:var(--text-muted);">'+esc(r.data||'')+'</div></div></div>'+
+      x.its.map(it=>{ const f=retItemResta(it), p=Number(it.pacotes)||0;
+        return '<div style="display:flex;align-items:center;gap:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:9px;padding:8px 10px;margin-top:8px;">'+
+          '<div style="flex:1;min-width:0;"><div style="font-size:14px;font-weight:800;color:#78350f;">'+esc(it.nome||'')+'</div>'+
+            '<div style="font-size:11px;color:#92400e;">cód '+esc(it.cod||'—')+(it.validade?' · validade '+esc(it.validade):'')+(it.obs?' · '+esc(it.obs):'')+'</div></div>'+
+          '<div style="text-align:right;white-space:nowrap;"><div style="font-size:18px;font-weight:900;color:#78350f;">'+p+' pct</div>'+
+            '<div style="font-size:10.5px;font-weight:800;color:'+(f?'#b45309':'#15803d')+';">'+(f?(f===p?'sem destino':f+' sem destino'):'✓ destino marcado')+'</div></div></div>'; }).join('')+
+      '<div style="font-size:11px;color:var(--text-muted);margin-top:7px;">🚚 '+esc(r.motorista||'—')+' · por '+esc(r.criadoPor||'')+' · '+((r.itens||[]).length-x.its.length>0?('mais '+((r.itens||[]).length-x.its.length)+' outro(s) produto(s) neste retorno · '):'')+'toque para abrir</div>'+
+    '</div>'; }).join('');
+  return h;
+}
+/* monta a tela: caixa de busca fixa em cima e o corpo embaixo. Se a pessoa está digitando, só o corpo é trocado
+   (a caixa não é recriada, senão o teclado fecha a cada letra) */
+function _retPor(el, k, normal){
+  const q=String(_retBusca||'').trim(), corpo=q?_retBuscaHtml(q):normal;
+  const inp=document.getElementById('ret-busca-'+k), cp=document.getElementById('ret-corpo-'+k), x=document.getElementById('ret-busca-x-'+k);
+  if(inp && cp && el.contains(inp)){
+    cp.innerHTML=corpo; if(document.activeElement!==inp) inp.value=_retBusca; if(x) x.style.display=q?'flex':'none'; return;
+  }
+  el.innerHTML='<div style="position:relative;margin-bottom:12px;">'+
+    '<input type="text" enterkeyhint="search" class="ret-busca-in" id="ret-busca-'+k+'" value="'+String(_retBusca||'').replace(/"/g,'&quot;')+'" oninput="retBuscar(this.value)" placeholder="🔎 Buscar um produto nos retornos pendentes (nome ou código)" aria-label="Buscar um produto nos retornos pendentes" autocomplete="off" '+
+      'style="width:100%;box-sizing:border-box;height:50px;font-size:16px;font-family:inherit;padding:0 46px 0 14px;border-radius:12px;border:2px solid var(--mc-azul,#2563eb);background:#fff;">'+
+    '<button id="ret-busca-x-'+k+'" onclick="retBuscaLimpar()" aria-label="Limpar a busca" style="display:'+(q?'flex':'none')+';position:absolute;right:7px;top:7px;width:36px;height:36px;border-radius:9px;border:0;background:#e2e8f0;color:#334155;font-size:20px;align-items:center;justify-content:center;cursor:pointer;">×</button></div>'+
+    '<div id="ret-corpo-'+k+'">'+corpo+'</div>';
+}
+
 /* ── LISTA DOS RETORNOS (carregamento) ──────────────────────────── */
 let _retFiltro='todos';
 function retSetFiltro(v){ _retFiltro=v; retRender(); }
@@ -43344,7 +43420,7 @@ function retRender(){
   if(nHist){
     h+='<button onclick="goTo(\'s-ret-hist\')" class="btn btn-secondary" style="width:100%;margin-top:14px;">📚 Ver histórico ('+nHist+' resolvido(s))</button>';
   }
-  el.innerHTML=h;
+  _retPor(el,'lista',h);
 }
 window.retRender=retRender;
 
