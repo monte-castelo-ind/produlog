@@ -1105,7 +1105,7 @@
     .dh-li .pc{ flex:0 0 auto; font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; }
     .dh-li .seta{ flex:0 0 auto; color:var(--text-muted); font-size:16px; }
     .dh-vazio{ padding:22px 16px; text-align:center; color:var(--text-secondary); font-size:13.5px; }
-    .dh-atalhos{ display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; margin-bottom:16px; }
+    .dh-atalhos{ display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin-bottom:16px; }
     .dh-at{ display:flex; align-items:center; gap:11px; background:var(--bg-primary); border:1px solid var(--border); border-radius:14px; padding:11px 13px; font:inherit; color:var(--text-primary); text-align:left; cursor:pointer; min-width:0; }
     .dh-at:hover{ border-color:var(--mc-azul-medio); box-shadow:0 4px 14px rgba(15,94,87,.08); }
     .dh-at .ic{ flex:0 0 36px; width:36px; height:36px; border-radius:10px; background:var(--mc-azul-claro); color:var(--mc-azul); display:flex; align-items:center; justify-content:center; font-size:17px; }
@@ -1141,7 +1141,6 @@
     @media (max-width:980px){ .dh-4{ grid-template-columns:1fr; } }
     .dh-4 .rv-card{ margin-bottom:0; }
     .dh-4 .rv-card > h3{ flex-wrap:wrap; }
-    .dh-4 .rv-card > h3 > span:first-of-type{ flex:1 1 auto; min-width:0; }
     .dh-abrir{ margin-left:auto; border:0; background:none; font:inherit; font-size:12.5px; font-weight:700; color:var(--mc-azul); cursor:pointer; padding:4px 2px; white-space:nowrap; }
     .dh-abrir:hover{ text-decoration:underline; }
     .dh-duo{ display:grid; grid-template-columns:1fr 1fr; gap:0; border-bottom:1px solid var(--border); }
@@ -1175,6 +1174,38 @@
       .mc-header.mc-com-adm:not(.mc-com-adm-hub) .mc-header-actions{ order:0; margin-left:auto; }
       .mc-header.mc-com-adm-hub .mc-page-info, .mc-header.mc-com-adm-hub .mc-divider-v{ display:none; }
     }
+
+    /* ── v92: cada bloco da página inicial com a cor do seu setor ── */
+    #adm-topo .dh-top{ margin-bottom:14px; }
+    @media (max-width:700px){ .dh-atalhos{ grid-template-columns:1fr 1fr; gap:8px; } .dh-at{ padding:9px 10px; gap:8px; } .dh-at .ic{ flex-basis:30px; width:30px; height:30px; } .dh-at .t{ font-size:12.5px; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; } }
+    #adm-dash2 .dh-atalhos{ margin-bottom:18px; }
+    #adm-linha{ margin-bottom:20px; }
+    [data-bloco]{ --bl:#0f766e; --bl-bg:#e4f3f0; --bl-bd:#c3e2dc; }
+    [data-bloco=embalagem]{ --bl:#3a5ea8; --bl-bg:#e8eefa; --bl-bd:#cbd8f0; }
+    [data-bloco=retornos]{ --bl:#7a4a9c; --bl-bg:#f1eaf7; --bl-bd:#ddcdea; }
+    [data-bloco=faltas]{ --bl:#a15a2c; --bl-bg:#f8eee5; --bl-bd:#ecd6c3; }
+    html.escuro [data-bloco]{ --bl:#6fdccf; --bl-bg:#17423d; --bl-bd:#2c5f58; }
+    html.escuro [data-bloco=embalagem]{ --bl:#9dbbf2; --bl-bg:#1c3050; --bl-bd:#2f4a75; }
+    html.escuro [data-bloco=retornos]{ --bl:#d3aeee; --bl-bg:#33244b; --bl-bd:#4d3a69; }
+    html.escuro [data-bloco=faltas]{ --bl:#ebad85; --bl-bg:#44291a; --bl-bd:#65412c; }
+    .rv-card[data-bloco]{ border-color:var(--bl-bd); }
+    .rv-card[data-bloco] > h3{ background:var(--bl-bg); border-bottom-color:var(--bl-bd); padding:11px 14px; gap:10px; flex-wrap:wrap; }
+    .dh-chip{ flex:0 0 34px; width:34px; height:34px; border-radius:10px; background:var(--bg-primary); color:var(--bl); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 1px var(--bl-bd); }
+    .dh-chip svg{ width:18px; height:18px; }
+    .rv-card > h3 .dh-tt{ flex:0 0 auto; font-size:15px; font-weight:800; color:var(--text-primary); line-height:1.2; }
+    .rv-card > h3 .dh-tt small{ display:block; font-size:10.5px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--bl); margin-bottom:1px; }
+    .rv-card > h3 .dh-res{ flex:1 1 140px; min-width:0; font-size:12.5px; font-weight:600; color:var(--text-secondary); align-self:flex-end; padding-bottom:1px; }
+    .rv-card[data-bloco] .dh-abrir{ color:var(--bl); }
+    .rv-card[data-bloco] .dh-bar i:not(.ok){ background:var(--bl); }
+
+    /* ── v93: marcação de pendência nos acessos rápidos ── */
+    .dh-at{ position:relative; }
+    .dh-at.tem .t{ white-space:normal; overflow:visible; line-height:1.2; }
+    .dh-at .t small{ display:block; font-size:11.5px; font-weight:600; color:var(--st-pr-tx); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .dh-at .marca{ flex:0 0 auto; margin-left:auto; min-width:24px; height:24px; padding:0 7px; border-radius:99px; background:#dc2626; color:#fff; font-size:12.5px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; }
+    .dh-at.tem{ border-color:#f1a9a9; background:var(--st-pr-bg); }
+    .dh-at.tem .ic{ background:var(--bg-primary); color:var(--st-pr-tx); }
+    html.escuro .dh-at.tem{ border-color:#7a2b2b; }
 
     /* ── MODO ESCURO ── */
     html.escuro{ color-scheme:dark;
@@ -3872,9 +3903,10 @@
 
       <div class="agenda-aviso" style="display:none;"></div>
 
-      <div id="adm-dash"></div>
-      <div id="adm-linha"></div>
+      <div id="adm-topo"></div>
       <div id="adm-dash2"></div>
+      <div id="adm-linha"></div>
+      <div id="adm-dash"></div>
       <div>
         <div class="hir">
           <span class="lupa">🔍</span>
@@ -6240,7 +6272,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='22/12/2026 · 91';
+  var VERSAO='22/12/2026 · 93';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -28191,6 +28223,7 @@ function _laBadge(){
   document.querySelectorAll('.la-badge').forEach(b=>{ b.textContent=pend; b.style.display=pend>0?'inline-flex':'none'; });
   const ab=laAjustes.filter(a=>(a.status||'aberto')==='aberto').length;
   document.querySelectorAll('.la-badge-aj').forEach(b=>{ b.textContent=ab; b.style.display=ab>0?'inline-flex':'none'; });
+  if(pend!==_laBadge.ultimo){ _laBadge.ultimo=pend; try{ if(window._hubDash) window._hubDash(); }catch(e){} }
 }
 
 /* ============ TELA 1: DIAS LANÇADOS (admin) ============ */
@@ -48757,13 +48790,18 @@ function _dashFaltas(quando){
   out.sort((a,b)=>b.falta-a.falta);
   return {dia, itens:out, pac:out.reduce((t,x)=>t+x.falta,0), cars:new Set(out.map(x=>x.car)).size};
 }
+const _DASH_IC={'plano': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.500h6M9 10h6M9 14h6M9 18h3"/>', 'embalagem': '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>', 'retornos': '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>', 'faltas': '<path d="M2 6h11v10H2zM13 9h4l4 4v3h-8z"/><circle cx="6.500" cy="17.500" r="2"/><circle cx="17" cy="17.500" r="2"/>'};
+function _dashCab(bloco, setor, titulo, resumo, direita){
+  return '<h3><span class="dh-chip" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round">'+_DASH_IC[bloco]+'</svg></span>'+
+    '<span class="dh-tt"><small>'+setor+'</small>'+titulo+'</span><span class="dh-res">'+resumo+'</span>'+direita+'</h3>';
+}
 function _dashHojeHtml(){
   const esc=_dashEsc, N=_dashN, bar=(pct,ok)=>'<div class="dh-bar"><i class="'+(ok?'ok':'')+'" style="width:'+Math.max(0,Math.min(100,pct))+'%;"></i></div>';
   const li=(t,s,dir,acao)=>'<button class="dh-li" onclick="'+acao+'"><span class="tx"><span class="t">'+t+'</span><span class="s">'+s+'</span></span>'+dir+'</button>';
   let h='<div class="dh-4">';
   /* 1 · plano da confeitaria */
   const pl=_dashPlano();
-  h+='<div class="rv-card" data-bloco="plano"><h3>Plano da Confeitaria <span>'+(pl?esc(pl.semanaLabel):'')+'</span><button class="dh-abrir" onclick="goTo(\'s-acomp\')">abrir ›</button></h3>';
+  h+='<div class="rv-card" data-bloco="plano">'+_dashCab('plano','Confeitaria','Plano da semana',(pl?esc(pl.semanaLabel):''),'<button class="dh-abrir" onclick="goTo(\'s-acomp\')">abrir ›</button>');
   if(!pl) h+='<div class="dh-vazio">Nenhum plano da Confeitaria cadastrado.</div>';
   else { const pH=pl.hojeP>0?Math.round(pl.hojeF/pl.hojeP*100):0, pS=pl.totP>0?Math.round(pl.totF/pl.totP*100):0;
     h+='<div class="dh-duo"><div><div class="r">Hoje</div>'+(pl.temHoje?'<div class="n">'+pH+'<small>%</small></div><div class="s">'+N(pl.hojeF)+' de '+N(pl.hojeP)+' pacotes · '+pl.hojeOk+' de '+pl.hojeN+' produtos prontos</div>'+bar(pH,pH>=100):'<div class="n">—</div><div class="s">nada planejado para hoje</div>')+'</div>'+
@@ -48773,53 +48811,41 @@ function _dashHojeHtml(){
   h+='</div>';
   /* 2 · embalagem em dia */
   const em=_dashEmbalagem();
-  h+='<div class="rv-card" data-bloco="embalagem"><h3>Embalagem <span>tudo até '+em.limite.slice(0,5)+' tem de estar embalado</span><button class="dh-abrir" onclick="embRendAbrir()">abrir ›</button></h3>'+
+  h+='<div class="rv-card" data-bloco="embalagem">'+_dashCab('embalagem','Embalagem','Embalagem em dia','tudo até '+em.limite.slice(0,5)+' tem de estar embalado','<button class="dh-abrir" onclick="embRendAbrir()">abrir ›</button>')+
     '<div class="dh-duo"><div><div class="r">Atrasado</div><div class="n'+(em.total>0?' neg':'')+'">'+N(em.total)+'<small>pct</small></div><div class="s">'+(em.total>0?'<span class="rv-pill pr">atrasada · '+em.dias.length+' dia(s) de produção</span>':'<span class="rv-pill ok">em dia</span>')+'</div></div>'+
       '<div><div class="r">Dentro do prazo</div><div class="n">'+N(em.noPrazo)+'<small>pct</small></div><div class="s">de ontem e de hoje, ainda por embalar</div></div></div>'+
     em.dias.slice(0,5).map(o=>li('Produção de '+esc(o.data.slice(0,5)), esc(o.lista.slice(0,3).map(x=>x.nome+' ('+N(x.q)+')').join(' · '))+(o.lista.length>3?' · +'+(o.lista.length-3):''), '<span class="pc neg">'+N(o.pac)+' pct</span><span class="rv-pill pr">'+o.atraso+' dias</span>', 'embRendAbrir()')).join('')+
     (em.dias.length>5?'<div class="dh-mais">e mais '+(em.dias.length-5)+' dia(s)</div>':'')+'</div>';
   /* 3 · retornos */
   const rt=_dashRetornos();
-  h+='<div class="rv-card" data-bloco="retornos"><h3>Retorno de mercadorias <span>'+(rt.hoje?rt.hoje+' hoje · '+N(rt.hojePac)+' pacotes':'nenhum hoje')+(rt.aguard?' · '+rt.aguard+' aguardando destino':'')+'</span><button class="dh-abrir" onclick="goTo(\'s-ret\')">abrir ›</button></h3>'+
+  h+='<div class="rv-card" data-bloco="retornos">'+_dashCab('retornos','Expedição','Retorno de mercadorias',(rt.hoje?rt.hoje+' hoje · '+N(rt.hojePac)+' pacotes':'nenhum hoje')+(rt.aguard?' · '+rt.aguard+' aguardando destino':''),'<button class="dh-abrir" onclick="goTo(\'s-ret\')">abrir ›</button>')+
     (rt.lista.length?rt.lista.slice(0,5).map(r=>{ const ag=(r.status||'aguardando')==='aguardando', dias=r.ts?Math.floor((Date.now()-r.ts)/864e5):0;
       return li(esc(r.cliente||'sem cliente'), N(rt.pac(r))+' pacote(s) · '+esc(r.motivo||'sem motivo')+(r.data?' · '+esc(String(r.data).slice(0,5)):''), '<span class="rv-pill '+(ag?(dias>=2?'pr':'at'):'ok')+'">'+(ag?(dias>=1?'aguardando há '+dias+' dia(s)':'aguardando destino'):'validado')+'</span>', "goTo('s-ret')"); }).join('')+(rt.lista.length>5?'<div class="dh-mais">e mais '+(rt.lista.length-5)+'</div>':'')
       :'<div class="dh-vazio">Nenhum retorno hoje e nada aguardando destino.</div>')+'</div>';
   /* 4 · faltas no carregamento */
   const fa=_dashFaltas(_dashFaltaDia), outro=_dashFaltas(_dashFaltaDia==='hoje'?'ontem':'hoje');
-  h+='<div class="rv-card" data-bloco="faltas"><h3>Faltas no carregamento <span>'+(fa.itens.length?N(fa.pac)+' pacote(s) · '+fa.itens.length+' produto(s) · '+fa.cars+' carregamento(s)':'nada faltou')+'</span>'+
-    '<span class="rv-seg p" role="tablist" aria-label="Dia">'+[['hoje','Hoje'],['ontem','Ontem']].map(([k,r])=>'<button type="button" role="tab" aria-selected="'+(_dashFaltaDia===k)+'" class="'+(_dashFaltaDia===k?'on':'')+'" onclick="dashFaltaDia(\''+k+'\')">'+r+((k!==_dashFaltaDia&&outro.itens.length)?'<i>'+outro.itens.length+'</i>':'')+'</button>').join('')+'</span></h3>'+
+  h+='<div class="rv-card" data-bloco="faltas">'+_dashCab('faltas','Carregamento','Faltas no carregamento',(fa.itens.length?N(fa.pac)+' pacote(s) · '+fa.itens.length+' produto(s) · '+fa.cars+' carregamento(s)':'nada faltou'),
+    '<span class="rv-seg p" role="tablist" aria-label="Dia">'+[['hoje','Hoje'],['ontem','Ontem']].map(([k,r])=>'<button type="button" role="tab" aria-selected="'+(_dashFaltaDia===k)+'" class="'+(_dashFaltaDia===k?'on':'')+'" onclick="dashFaltaDia(\''+k+'\')">'+r+((k!==_dashFaltaDia&&outro.itens.length)?'<i>'+outro.itens.length+'</i>':'')+'</button>').join('')+'</span>')+
     (fa.itens.length?fa.itens.slice(0,6).map(x=>li(esc(x.nome)+' <span style="font-weight:500;color:var(--text-secondary);">cód '+esc(x.cod)+'</span>', esc(x.car)+' · foram '+N(x.bip)+' de '+N(x.sol), '<span class="pc neg">faltou '+N(x.falta)+'</span>', "goTo('s-carreg')")).join('')+(fa.itens.length>6?'<div class="dh-mais">e mais '+(fa.itens.length-6)+' produto(s)</div>':'')
       :'<div class="dh-vazio">Nenhum produto faltou nos carregamentos concluídos '+(_dashFaltaDia==='hoje'?'hoje':'ontem')+' ('+fa.dia.slice(0,5)+').</div>')+'</div>';
   return h+'</div>';
 }
 function _hubDash(){
-  const el=document.getElementById('adm-dash'), el2=document.getElementById('adm-dash2'); if(!el) return;
+  const el=document.getElementById('adm-dash'), el2=document.getElementById('adm-dash2'), el0=document.getElementById('adm-topo'); if(!el) return;
   if(document.querySelector('.screen.active')?.id!=='s-adm-hub') return;
-  const esc=_dashEsc, N=_dashN, ag=new Date(), hj=hoje(), hr=ag.getHours();
+  const esc=_dashEsc, ag=new Date(), hr=ag.getHours();
   const sauda=hr<12?'Bom dia':(hr<18?'Boa tarde':'Boa noite');
   const dataExt=ag.toLocaleDateString('pt-BR',{weekday:'long', day:'numeric', month:'long'}).replace(/^./,c=>c.toUpperCase());
   const _dg=(window.plDiagRegistro?window.plDiagRegistro():null);
-  let h=(_dg?'<div class="dh-nota"><span>O app fechou sozinho neste aparelho'+(_dg.quando?' em '+esc(String(_dg.quando).slice(0,17)):'')+'.</span><button onclick="plDiagAbrir()">ver o relatório</button><button onclick="plDiagDispensar()">dispensar</button></div>':'')+
-    '<div class="dh-top"><div><h2>'+sauda+'</h2><div class="d">'+dataExt+' · resumo do dia</div></div><span class="ao">atualiza sozinho · '+String(hr).padStart(2,'0')+':'+String(ag.getMinutes()).padStart(2,'0')+'</span></div>';
-  /* produção de hoje */
-  const P=_dashProducao();
-  const hProd='<div class="dh-sub" style="margin-top:18px;">Produção de hoje</div><div class="rv-kpis" style="grid-template-columns:repeat('+P.length+',minmax(0,1fr));">'+P.map(p=>{
-    const pct=p.media>0?Math.round(p.h/p.media*100):null;
-    return '<button class="rv-kpi" data-setor="'+p.k+'" onclick="pprAbrir().then(()=>pprIr(\''+p.k+'\'))" title="Abrir o Painel da Produção em '+p.nome+'">'+
-      '<div class="r">'+p.nome+'</div><div class="n">'+N(p.h, p.un==='kg'?1:0)+'<small>'+p.un+'</small></div>'+
-      '<div class="s">'+(p.h>0?(p.itens+' produto(s)'+(pct!=null?' · '+pct+'% da média diária':'')):(p.media>0?'nada lançado ainda · média de '+N(p.media)+' '+p.un+' por dia':'nada lançado ainda'))+'</div>'+
-      (p.media>0?'<div class="dh-bar"><i class="'+(pct>=100?'ok':'')+'" style="width:'+Math.min(100,pct||0)+'%;"></i></div>':'')+'</button>'; }).join('')+'</div>';
-  /* o que se acompanha todo dia */
-  h+='<div class="dh-sub">Acompanhamento do dia</div>'+_dashHojeHtml()+hProd;
-  const pend=_dashPendencias();
-  h+='<div class="dh-sub" style="margin-top:18px;">Outras pendências</div><div class="rv-card"><h3>Pendências <span>'+(pend.length?'o que espera uma ação sua':'')+'</span></h3>'+(pend.length?pend.map(p=>
-      '<button class="dh-li" onclick="'+p.acao+'"><span class="num'+(p.pr?' pr':'')+'">'+N(p.n)+'</span><span class="tx"><span class="t">'+esc(p.t)+'</span><span class="s">'+esc(p.s)+'</span></span><span class="seta">›</span></button>').join('')
-      :'<div class="dh-vazio">Nada pendente agora.</div>')+'</div>';
-  el.innerHTML=h;
-  /* acessos rápidos: as abas mais abertas pelo menu e pela busca */
-  if(el2){ let fr=[]; try{ fr=(window.mcAdmFrequentes?window.mcAdmFrequentes(8):[]); }catch(e){}
+  /* 1 · saudação */
+  if(el0) el0.innerHTML=(_dg?'<div class="dh-nota"><span>O app fechou sozinho neste aparelho'+(_dg.quando?' em '+esc(String(_dg.quando).slice(0,17)):'')+'.</span><button onclick="plDiagAbrir()">ver o relatório</button><button onclick="plDiagDispensar()">dispensar</button></div>':'')+
+    '<div class="dh-top"><div><h2>'+sauda+'</h2><div class="d">'+dataExt+'</div></div><span class="ao">atualiza sozinho · '+String(hr).padStart(2,'0')+':'+String(ag.getMinutes()).padStart(2,'0')+'</span></div>';
+  /* 2 · acessos rápidos: as abas mais abertas pelo menu e pela busca (logo abaixo vêm os avisos, em #adm-linha) */
+  if(el2){ let fr=[]; try{ fr=(window.mcAdmFrequentes?window.mcAdmFrequentes(6):[]); }catch(e){}
     el2.innerHTML=fr.length?'<div class="dh-sub">Acessos rápidos <span style="text-transform:none;letter-spacing:0;font-weight:500;">· '+(fr[0].usado?'as abas que você mais abre':'sugestões — passam a ser as que você mais abrir')+'</span></div><div class="dh-atalhos">'+
-      fr.map(f=>'<button class="dh-at" onclick="mcAdmAbrir(\''+escapeJsStr(f.t)+'\')" title="'+esc(f.d||f.t)+'"><span class="ic">'+f.ic+'</span><span class="t">'+esc(f.t)+'</span></button>').join('')+'</div>':''; }
+      fr.map(f=>'<button class="dh-at'+(f.n?' tem':'')+'" onclick="mcAdmAbrir(\''+escapeJsStr(f.t)+'\')" title="'+esc(f.d||f.t)+(f.n?' · '+f.n+' para ver':'')+'"><span class="ic">'+f.ic+'</span><span class="t">'+esc(f.t)+(f.n&&f.fixa?'<small>'+f.n+' para decidir</small>':'')+'</span>'+(f.n?'<span class="marca" aria-label="'+f.n+' para ver">'+f.n+'</span>':'')+'</button>').join('')+'</div>':''; }
+  /* 3 · o que se acompanha todo dia, um bloco por setor */
+  el.innerHTML='<div class="dh-sub">Acompanhamento do dia</div>'+_dashHojeHtml();
 }
 window._hubDash=_hubDash;
 setInterval(()=>{ try{ if(document.querySelector('.screen.active')?.id==='s-adm-hub' && !document.hidden) _hubDash(); }catch(e){} }, 60000);
@@ -53724,10 +53750,14 @@ window.tab=tab; window.toggleConf=toggleConf; window.admFiltrar=admFiltrar; wind
   function admUso(){ try{ return JSON.parse(localStorage.getItem('mc_adm_uso')||'{}')||{}; }catch(e){ return {}; } }
   function admUsou(t){ try{ var u=admUso(); u[t]=(u[t]||0)+1; localStorage.setItem('mc_adm_uso',JSON.stringify(u)); }catch(e){} }
   var ADM_SUGESTOES=['Painel da Produção','PCP · Análise de produtos','Controle Diário Confeitaria','Retorno de Mercadorias','Controle de Ponto','Contagem dos setores','Abas por setor','Controle de Qualidade'];
+  var ADM_FIXAS=['Liberação Antecipada'];      // sempre nos acessos rápidos, na frente
+  function admMarca(el){ try{ var t=el&&el.querySelector&&el.querySelector('.mc-sector-title, .hb-title'); if(!t) return 0; var n=0;
+      t.querySelectorAll('span').forEach(function(sp){ if(sp.style.display==='none') return; var v=parseInt(sp.textContent,10); if(v>0) n=Math.max(n,v); }); return n; }catch(e){ return 0; } }
   window.mcAdmFrequentes=function(n){ var d=admLer(); if(!d) return []; admDados=d; var u=admUso(), vistos={}, todos=d.plano.map(function(p){ return p.i; }).filter(function(i){ if(vistos[i.t]) return false; vistos[i.t]=1; return true; });
     var usados=todos.filter(function(i){ return u[i.t]>0; }).sort(function(a,b){ return u[b.t]-u[a.t]; }), temUso=usados.length>0;
     ADM_SUGESTOES.forEach(function(t){ var i=todos.filter(function(x){ return x.t===t; })[0]; if(i&&usados.indexOf(i)<0) usados.push(i); });
-    return usados.slice(0,n||8).map(function(i){ return {t:i.t, d:i.d, ic:i.ic, usado:temUso}; }); };
+    var fixas=[]; ADM_FIXAS.forEach(function(t){ var i=todos.filter(function(x){ return x.t===t; })[0]; if(i){ fixas.push(i); var k=usados.indexOf(i); if(k>=0) usados.splice(k,1); } });
+    return fixas.concat(usados).slice(0,n||8).map(function(i){ return {t:i.t, d:i.d, ic:i.ic, usado:temUso, fixa:fixas.indexOf(i)>=0, n:admMarca(i.el)}; }); };
   window.mcAdmAbrir=function(t){ var d=admDados||admLer(); if(!d) return; var p=d.plano.filter(function(x){ return x.i.t===t; })[0]; if(p){ admUsou(t); p.i.el.click(); } };
   function admFechar(){ document.querySelectorAll('.mc-adm-painel.on').forEach(function(p){ p.classList.remove('on'); }); document.querySelectorAll('.mc-adm-grupos button.on').forEach(function(b){ b.classList.remove('on'); b.setAttribute('aria-expanded','false'); });
     document.querySelectorAll('.mc-adm-res').forEach(function(r){ r.innerHTML=''; }); }
