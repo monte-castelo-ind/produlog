@@ -1200,9 +1200,8 @@
 
     /* ── v93: marcação de pendência nos acessos rápidos ── */
     .dh-at{ position:relative; }
-    .dh-at.tem .t{ white-space:normal; overflow:visible; line-height:1.2; }
     .dh-at .t small{ display:block; font-size:11.5px; font-weight:600; color:var(--st-pr-tx); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .dh-at .marca{ flex:0 0 auto; margin-left:auto; min-width:24px; height:24px; padding:0 7px; border-radius:99px; background:#dc2626; color:#fff; font-size:12.5px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; }
+    .dh-at .marca{ position:absolute; top:-7px; right:-7px; min-width:22px; height:22px; padding:0 6px; border-radius:99px; background:#dc2626; color:#fff; font-size:12px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; box-shadow:0 0 0 2px var(--bg-page); }
     .dh-at.tem{ border-color:#f1a9a9; background:var(--st-pr-bg); }
     .dh-at.tem .ic{ background:var(--bg-primary); color:var(--st-pr-tx); }
     html.escuro .dh-at.tem{ border-color:#7a2b2b; }
@@ -6272,7 +6271,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='22/12/2026 · 93';
+  var VERSAO='22/12/2026 · 94';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -48843,7 +48842,7 @@ function _hubDash(){
   /* 2 · acessos rápidos: as abas mais abertas pelo menu e pela busca (logo abaixo vêm os avisos, em #adm-linha) */
   if(el2){ let fr=[]; try{ fr=(window.mcAdmFrequentes?window.mcAdmFrequentes(6):[]); }catch(e){}
     el2.innerHTML=fr.length?'<div class="dh-sub">Acessos rápidos <span style="text-transform:none;letter-spacing:0;font-weight:500;">· '+(fr[0].usado?'as abas que você mais abre':'sugestões — passam a ser as que você mais abrir')+'</span></div><div class="dh-atalhos">'+
-      fr.map(f=>'<button class="dh-at'+(f.n?' tem':'')+'" onclick="mcAdmAbrir(\''+escapeJsStr(f.t)+'\')" title="'+esc(f.d||f.t)+(f.n?' · '+f.n+' para ver':'')+'"><span class="ic">'+f.ic+'</span><span class="t">'+esc(f.t)+(f.n&&f.fixa?'<small>'+f.n+' para decidir</small>':'')+'</span>'+(f.n?'<span class="marca" aria-label="'+f.n+' para ver">'+f.n+'</span>':'')+'</button>').join('')+'</div>':''; }
+      fr.map(f=>'<button class="dh-at'+(f.n?' tem':'')+'" onclick="mcAdmAbrir(\''+escapeJsStr(f.t)+'\')" title="'+esc(f.d||f.t)+(f.n?' · '+f.n+(f.fixa?' solicitação(ões) para decidir':' para ver'):'')+'"><span class="ic">'+f.ic+'</span><span class="t">'+esc(f.t)+'</span>'+(f.n?'<span class="marca" aria-label="'+f.n+' para ver">'+f.n+'</span>':'')+'</button>').join('')+'</div>':''; }
   /* 3 · o que se acompanha todo dia, um bloco por setor */
   el.innerHTML='<div class="dh-sub">Acompanhamento do dia</div>'+_dashHojeHtml();
 }
@@ -53752,7 +53751,7 @@ window.tab=tab; window.toggleConf=toggleConf; window.admFiltrar=admFiltrar; wind
   var ADM_SUGESTOES=['Painel da Produção','PCP · Análise de produtos','Controle Diário Confeitaria','Retorno de Mercadorias','Controle de Ponto','Contagem dos setores','Abas por setor','Controle de Qualidade'];
   var ADM_FIXAS=['Liberação Antecipada'];      // sempre nos acessos rápidos, na frente
   function admMarca(el){ try{ var t=el&&el.querySelector&&el.querySelector('.mc-sector-title, .hb-title'); if(!t) return 0; var n=0;
-      t.querySelectorAll('span').forEach(function(sp){ if(sp.style.display==='none') return; var v=parseInt(sp.textContent,10); if(v>0) n=Math.max(n,v); }); return n; }catch(e){ return 0; } }
+      t.querySelectorAll('span:not(.la-badge-aj)').forEach(function(sp){ if(sp.style.display==='none') return; var v=parseInt(sp.textContent,10); if(v>0) n=Math.max(n,v); }); return n; }catch(e){ return 0; } }
   window.mcAdmFrequentes=function(n){ var d=admLer(); if(!d) return []; admDados=d; var u=admUso(), vistos={}, todos=d.plano.map(function(p){ return p.i; }).filter(function(i){ if(vistos[i.t]) return false; vistos[i.t]=1; return true; });
     var usados=todos.filter(function(i){ return u[i.t]>0; }).sort(function(a,b){ return u[b.t]-u[a.t]; }), temUso=usados.length>0;
     ADM_SUGESTOES.forEach(function(t){ var i=todos.filter(function(x){ return x.t===t; })[0]; if(i&&usados.indexOf(i)<0) usados.push(i); });
