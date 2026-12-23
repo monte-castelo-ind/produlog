@@ -26702,7 +26702,14 @@ function _cpEditHtml(c, novo){
   html+='<button onclick="cpSemBipAbrir()" style="display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:11px;padding:11px 14px;margin-top:12px;cursor:pointer;font-family:inherit;">'+
     '<span style="display:block;font-size:13px;font-weight:800;color:#334155;">🚫 Produtos que não precisam ser bipados ('+_carregSB.codigos.length+')</span>'+
     '<span style="display:block;font-size:11px;color:var(--text-secondary);margin-top:2px;">'+(disp.length?disp.length+' deles estão neste carregamento: '+disp.slice(0,4).map(i=>i.nome).join(', ')+(disp.length>4?'…':''):'Nenhum deles está neste carregamento.')+'</span></button>';
-  html+='<div class="card" style="margin-top:12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><div style="font-size:13px;font-weight:700;">Pedidos ('+lista.length+')</div><div style="font-size:13px;font-weight:700;color:var(--mc-azul);">'+agg.length+' produtos · '+tot+' pacotes</div></div>';
+  if(_cpMisto(c)){
+    const pc=(c.compilado||[]).filter(i=>!i.porCliente), pt=pc.reduce((s,i)=>s+(parseInt(i.qtdSolicitada)||0),0);
+    html+='<div class="card" style="margin-top:12px;border-left:4px solid #d97706;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div style="font-size:13px;font-weight:700;">📦 Compilado: pães ('+pc.length+')</div><div style="font-size:13px;font-weight:700;color:#b45309;">'+pt+' pacotes</div></div>'+
+      '<div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">Bipados no total do carregamento, no card 📦 Compilado da bipagem.</div>'+
+      (pc.length?pc.slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome))).map(it=>'<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);color:'+(_cpSemBip(it.codigo)?'#94a3b8':'#334155')+';"><span>'+it.codigo+' · '+it.nome+(_cpSemBip(it.codigo)?' <em>(não bipa)</em>':'')+'</span><strong>'+it.qtdSolicitada+'</strong></div>').join(''):'<div style="font-size:12px;color:var(--text-secondary);">Nenhum pão neste carregamento.</div>')+
+      '</div>';
+  }
+  html+='<div class="card" style="margin-top:12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><div style="font-size:13px;font-weight:700;">'+(_cpMisto(c)?'🥐 Salgados por cliente ':'Pedidos ')+'('+lista.length+')</div><div style="font-size:13px;font-weight:700;color:var(--mc-azul);">'+agg.length+' produtos · '+tot+' pacotes</div></div>';
   if(!lista.length) html+='<div style="color:var(--text-secondary);font-size:13px;">Nenhum pedido ainda. Anexe o PDF acima.</div>';
   else html+=lista.map((p,i)=>{
     const qt=(p.itens||[]).reduce((s,x)=>s+(parseInt(x.qtdSolicitada)||0),0), n=_cpNum(p);
@@ -27581,14 +27588,16 @@ function renderCarregConf(){
     if(ped && _cpDisp(ped,it)) return _cpLinhaDisp(ped,it);
     if(comp && it.porCliente){
       const bipC=parseInt(it.qtdBipada)||0, solC=parseInt(it.qtdSolicitada)||0, okC=bipC>=solC && solC>0;
-      const corC=okC?'#16a34a':(bipC>0?'#13796f':'#94a3b8');
-      return '<div style="padding:10px;border-radius:10px;margin-bottom:6px;background:'+(okC?'rgba(22,163,74,.07)':'#f8fafc')+';border-left:5px solid '+corC+';">'+
+      const corC=okC?'#16a34a':'#b45309', faltaC=Math.max(0,solC-bipC);
+      return '<div style="padding:10px;border-radius:10px;margin-bottom:6px;background:'+(okC?'rgba(22,163,74,.07)':'#fff7ed')+';border-left:5px solid '+corC+';'+(okC?'':'border-top:1px solid #fed7aa;border-right:1px solid #fed7aa;border-bottom:1px solid #fed7aa;')+'">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'+
           '<div style="flex:1;min-width:0;"><div style="font-size:15px;font-weight:700;'+(okC?'color:#16a34a;':'')+'">'+(okC?'✅ ':'')+it.nome+'</div>'+
           '<div style="font-size:12px;color:#64748b;font-weight:700;font-family:monospace;">cód '+it.codigo+'</div></div>'+
           '<div style="text-align:right;"><div style="font-size:20px;font-weight:900;color:'+corC+';white-space:nowrap;">'+bipC+' / '+solC+'</div>'+
-          '<div style="font-size:10px;font-weight:800;color:'+(okC?'#15803d':'#0f5e57')+';background:'+(okC?'#dcfce7':'#ccfbf1')+';border-radius:99px;padding:2px 8px;white-space:nowrap;">'+(okC?'✅ JÁ BIPADO NOS CLIENTES':'🥐 CONFERE POR CLIENTE')+'</div></div>'+
-        '</div></div>';
+          (okC?'<div style="font-size:10px;font-weight:800;color:#15803d;background:#dcfce7;border-radius:99px;padding:2px 8px;white-space:nowrap;">✅ JÁ BIPADO NOS CLIENTES</div>':'')+'</div>'+
+        '</div>'+
+        (okC?'':'<div style="margin-top:8px;background:#b45309;color:#fff;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:800;letter-spacing:.3px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>⚠ FALTA BIPAR '+faltaC+' PACOTE'+(faltaC===1?'':'S')+'</span><span style="font-weight:700;opacity:.9;">🥐 confere por cliente</span></div>')+
+        '</div>';
     }
     const bip=parseInt(it.qtdBipada)||0, sol=parseInt(it.qtdSolicitada)||0;
     const pctI=sol>0?Math.round(bip/sol*100):0;
