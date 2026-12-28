@@ -6502,8 +6502,8 @@ function _plConexaoEscolha(){
    diante o app abre com o que já tinha e busca do servidor só o que
    mudou. Enquanto confere com o servidor, um aviso no topo mostra o
    andamento ("Atualizando… 37 de 91").
-   É ligada por aparelho, em Diagnóstico. Desligada, nada muda. */
-let _plCacheLigado=false; try{ _plCacheLigado=localStorage.getItem('pl_cache')==='1'; }catch(e){}
+   Em 28/12/2026 passou a vir LIGADA por padrao: sem ela, as 16 mil leituras de cada abertura, vezes ~170 aberturas por dia, respondiam por quase todo o custo do Firestore (R$ 207 em dezembro contra R$ 29 em novembro). Quem precisar desligar continua podendo, pelo botao em Diagnostico, que grava pl_cache=0 naquele aparelho. */
+let _plCacheLigado=true; try{ _plCacheLigado=localStorage.getItem('pl_cache')!=='0'; }catch(e){}
 const db = (()=>{
   let modo=_plConexaoEscolha();
   const opc={};
