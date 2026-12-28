@@ -296,10 +296,22 @@
     .op-stat-lbl { font-size: 13px; color: rgba(255,255,255,0.7); margin-top: 2px; }
     .emb-data-badge { background: rgba(255,255,255,0.18); border-radius: 8px; padding: 3px 12px; font-size: 12px; color: white; margin-left: auto; cursor: pointer; border: none; font-family: inherit; }
 
-    .loading-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #262a96; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; }
-    .loading-spinner { width: 48px; height: 48px; border: 4px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+    /* CARREGANDO — v96: mesma cara da tela de entrada (verde-petróleo, logo e barra de andamento) */
+    .loading-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: radial-gradient(120% 90% at 0% 0%, #17625a 0%, #0f3b37 55%, #0a2b28 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; overflow: hidden; padding: 24px; box-sizing: border-box; color: #fff; }
+    .loading-overlay::after { content: ''; position: absolute; right: -150px; bottom: -150px; width: 440px; height: 440px; border-radius: 50%; border: 58px solid rgba(224,165,38,.12); pointer-events: none; }
+    .loading-overlay > * { position: relative; z-index: 1; }
+    .loading-logo { width: 176px; height: 86px; background-image: var(--mc-logo-img); background-size: contain; background-repeat: no-repeat; background-position: center; filter: drop-shadow(0 4px 14px rgba(0,0,0,.3)); }
+    .loading-nome { margin-top: 14px; font-size: 26px; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+    .loading-barra { width: min(280px, 72vw); height: 6px; border-radius: 99px; background: rgba(255,255,255,.16); overflow: hidden; margin: 26px 0 14px; }
+    .loading-barra i { display: block; height: 100%; width: 32%; border-radius: 99px; background: #e0a526; animation: mcCarga 1.3s ease-in-out infinite; }
+    .loading-barra.det i { animation: none; transition: width .35s ease; }
+    @keyframes mcCarga { 0% { transform: translateX(-110%); } 100% { transform: translateX(330%); } }
+    @media (prefers-reduced-motion: reduce) { .loading-barra i { animation: none; width: 100%; opacity: .5; } .loading-barra.det i { opacity: 1; } }
+    .loading-spinner { display: none; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .loading-text { color: white; font-size: 14px; opacity: 0.85; }
+    .loading-text { color: #d3e6e2; font-size: 14px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
+    #pl-diag-carga { position: absolute !important; }
+    #pl-diag-carga a { color: rgba(255,255,255,.55) !important; }
     .section-divider { font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin: 14px 0 8px; padding-left: 2px; }
 
 
@@ -1269,8 +1281,11 @@
 <div class="app-frame">
 
   <div class="loading-overlay" id="loading">
+    <div class="loading-logo" role="img" aria-label="Monte Castelo"></div>
+    <div class="loading-nome">ProduLog</div>
+    <div class="loading-barra" id="loading-barra" aria-hidden="true"><i></i></div>
     <div class="loading-spinner"></div>
-    <div class="loading-text">Conectando ao servidor...</div>
+    <div class="loading-text" role="status">Conectando ao servidor…</div>
     <!-- se o app morrer ainda carregando, o relatório tem de estar ao alcance aqui mesmo -->
     <div id="pl-diag-carga" style="position:absolute;left:0;right:0;bottom:18px;text-align:center;font-size:12px;"></div>
   </div>
@@ -6311,7 +6326,7 @@
    resto do app não chegue a carregar. Não envia nada para lugar
    nenhum; só guarda no próprio aparelho. */
 (function(){
-  var VERSAO='28/12/2026 · 95';
+  var VERSAO='28/12/2026 · 96';
   var t0=Date.now(), log=[], cont={telas:0, atualizacoes:0, colecoes:0, docs:0, kb:0};
   var LS=null; try{ LS=window.localStorage; LS.getItem('x'); }catch(e){ LS=null; }
   function ler(k){ try{ return LS?LS.getItem(k):null; }catch(e){ return null; } }
@@ -6585,7 +6600,7 @@ function _fase2Chegou(id){
 function _fase2Pintar(){
   let el=document.getElementById('pl-fase2');
   if(_fase2.ok>=_fase2.total || !_fase2.comecou){ if(el) el.remove(); return; }
-  if(_fase2.espera){ const t=document.querySelector('#loading .loading-text'); if(t) t.textContent='Carregando o que esta tela precisa… '+_fase2.ok+' de '+_fase2.total; }
+  if(_fase2.espera){ const t=document.querySelector('#loading .loading-text'); if(t) t.textContent='Carregando o que esta tela precisa… '+_fase2.ok+' de '+_fase2.total; _cargaBarra(_fase2.ok, _fase2.total); }
   if(!el){ el=document.createElement('div'); el.id='pl-fase2';
     el.style.cssText='position:fixed;bottom:10px;right:10px;z-index:890;background:rgba(15,23,42,.82);color:#fff;border-radius:99px;padding:5px 12px;font-size:11.5px;font-weight:600;pointer-events:none;';
     document.body.appendChild(el); }
@@ -6619,10 +6634,15 @@ function _cargaChegou(id){
     else _cargaPintar();
   }
 }
+function _cargaBarra(feito, total){
+  const b=document.getElementById('loading-barra'); if(!b || !(total>0)) return;
+  b.classList.add('det'); b.firstElementChild.style.width=Math.max(4, Math.min(100, Math.round(feito/total*100)))+'%';
+}
 function _cargaPintar(){
   if(_carga.pronta || !_carga.fechada) return;
   const t=document.querySelector('#loading .loading-text');
   if(t) t.textContent='Carregando os dados… '+_carga.chegou+' de '+_carga.total;
+  _cargaBarra(_carga.chegou, _carga.total);
   // qual lista está sendo esperada agora (quando são poucas)
   let e=document.getElementById('loading-esp');
   const ld=document.getElementById('loading'); if(!ld) return;
